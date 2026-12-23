@@ -31,13 +31,18 @@ export function isPackageName(id: string): boolean {
   return id.length <= 200 && PACKAGE.test(id);
 }
 
+/** Well above any real TV, whose built-in packages run to a few hundred. */
+const MAX_PACKAGES = 1000;
+const MAX_OTHER_APPS = 200;
+
 function parsePackages(output: string): string[] {
-  return output
+  const ids = output
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.startsWith('package:'))
     .map((l) => l.slice('package:'.length))
     .filter(isPackageName);
+  return [...new Set(ids)].slice(0, MAX_PACKAGES);
 }
 
 /** Known apps first in our order (some are preinstalled, so check every package), then the user's others. */
@@ -47,6 +52,7 @@ export function buildAppList(allPackages: string, userPackages: string): TvApp[]
   const others = parsePackages(userPackages)
     .filter((id) => !KNOWN_APPS.some((a) => a.id === id))
     .sort()
+    .slice(0, MAX_OTHER_APPS)
     .map((id) => ({ id, name: id, color: '#3A4460' }));
   return [...known, ...others];
 }

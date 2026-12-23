@@ -14,6 +14,17 @@ export function bytesToBinary(bytes: Uint8Array): string {
   return s;
 }
 
+/** Reads a binary string as UTF-8, or leaves it alone if it isn't. */
+export function utf8(binary: string): string {
+  try {
+    return decodeURIComponent(
+      binary.replace(/[^]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')),
+    );
+  } catch {
+    return binary;
+  }
+}
+
 export function concat(chunks: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   let at = 0;

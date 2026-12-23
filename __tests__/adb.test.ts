@@ -149,6 +149,23 @@ describe('connection', () => {
     await expect(c.shell('y')).rejects.toMatchObject({ reason: 'lost' });
   });
 
+  it('refuses a device that never checks who we are', async () => {
+    tv = await startFakeTv();
+    tv.skipAuth = true;
+    await expect(connect()).rejects.toMatchObject({ reason: 'unsupported' });
+    expect(tv.commands).toEqual([]);
+  });
+
+  it('cuts off floods of empty packets and oversized replies', async () => {
+    tv = await startFakeTv((c) => (c === 'big' ? 'x'.repeat(100000) : ''));
+    let c = await connect();
+    await expect(c.shell('big')).rejects.toMatchObject({ reason: 'unsupported' });
+    tv.flood = 5000;
+    c = await connect();
+    await expect(c.shell('x')).rejects.toMatchObject({ reason: 'unsupported' });
+    expect(c.isOpen).toBe(false);
+  });
+
   it('drops a link that goes silent', async () => {
     tv = await startFakeTv();
     const c = await connect();

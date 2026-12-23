@@ -1,0 +1,17 @@
+diff --git a/node_modules/react-native-tcp-socket/ios/TcpSockets.m b/node_modules/react-native-tcp-socket/ios/TcpSockets.m
+index a5553c6..636bec3 100644
+--- a/node_modules/react-native-tcp-socket/ios/TcpSockets.m
++++ b/node_modules/react-native-tcp-socket/ios/TcpSockets.m
+@@ -19,6 +19,12 @@
+ 
+ RCT_EXPORT_MODULE()
+ 
++// CouchPilot: socket callbacks arrive on the main queue and edit _clients, so calls from JavaScript
++// must run there too. On separate queues, many sockets at once can corrupt the dictionary and crash.
++- (dispatch_queue_t)methodQueue {
++    return dispatch_get_main_queue();
++}
++
+ - (NSArray<NSString *> *)supportedEvents {
+     return @[
+         @"connect", @"listening", @"connection", @"secureConnection", @"data",

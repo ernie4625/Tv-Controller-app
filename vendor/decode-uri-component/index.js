@@ -8,7 +8,7 @@ function decode(s) {
   }
 }
 
-/** Decodes what is valid and leaves malformed escapes as they are. Never throws on a string. */
+/** Decodes valid text. A run of escapes that is not valid stays as it is. Never throws on a string. */
 module.exports = function decodeComponent(encoded) {
   if (typeof encoded !== 'string') throw new TypeError('Expected a string');
   const text = encoded.replace(/\+/g, ' ');

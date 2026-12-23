@@ -8,7 +8,7 @@ import type { ByteSocket } from '@/firetv/socket';
 
 import type { Phone } from './phone';
 
-export type SavedTv = { ip: string; name: string; apps: TvApp[] };
+export type SavedTv = { ip: string; name: string; serial: string; apps: TvApp[] };
 
 export type TvState = {
   /** False until the saved TV has been read at launch. */
@@ -32,12 +32,19 @@ const INITIAL: TvState = {
   found: [],
 };
 
-export function createTvStore(phone: Phone) {
+/** Waits before each automatic reconnect after the link drops with the app open. */
+const RETRY_MS = [300, 2000, 5000, 10000];
+
+export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_MS) {
   let state = INITIAL;
   let device: FireTv | null = null;
   let attempt = 0;
   let connecting: Promise<void> | null = null;
   let pending: ByteSocket | null = null;
+  let target = '';
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  /** The app left the screen while the TV was asking for approval. */
+  let interrupted = false;
   let search: { aborted: boolean } | null = null;
   const listeners = new Set<() => void>();
 
@@ -55,6 +62,8 @@ export function createTvStore(phone: Phone) {
 
   const drop = () => {
     attempt++;
+    clearTimeout(retry);
+    interrupted = false;
     connecting = null;
     const old = device;
     device = null;
@@ -63,8 +72,16 @@ export function createTvStore(phone: Phone) {
     pending = null;
   };
 
-  const open = async (ip: string) => {
+  const requireWifi = async () => {
+    const address = await phone.wifiAddress();
+    if (!address) throw new CommandError('Join your home Wi-Fi on this iPhone, then try again.');
+    return address;
+  };
+
+  /** `asked` is true when the user chose this TV just now, false for automatic reconnects. */
+  const open = async (ip: string, asked: boolean) => {
     drop();
+    target = ip;
     const mine = attempt;
     const current = () => mine === attempt;
     const log = (line: string) => {
@@ -72,11 +89,13 @@ export function createTvStore(phone: Phone) {
     };
     set({ status: 'preparing', error: null, log: [`Connecting to ${ip}`] });
     try {
+      await requireWifi();
       const key = await phone.key();
       if (!current()) return;
       set({ status: 'connecting' });
       const tv = await FireTv.connect(ip, {
         key,
+        mustKnowUs: !asked,
         open: async (host, port, timeoutMs) => {
           const socket = await phone.open(host, port, timeoutMs);
           if (current()) pending = socket;
@@ -92,18 +111,26 @@ export function createTvStore(phone: Phone) {
         tv.close();
         return;
       }
+      if (!asked && state.tv && tv.serial !== state.tv.serial) {
+        tv.close();
+        throw new CommandError(
+          "A different device is using your TV's address. Search for your TV again.",
+        );
+      }
       device = tv;
       tv.onClose(() => {
         if (device !== tv) return;
         device = null;
         set({ status: 'error', error: 'Lost contact with the TV.' });
+        reconnect(ip, 0);
       });
       const known = state.tv?.ip === ip ? state.tv.apps : [];
       set({ status: 'connected' });
-      remember({ ip, name: tv.name, apps: known });
+      const { name, serial } = tv;
+      remember({ ip, name, serial, apps: known });
       tv.listApps().then(
         (apps) => {
-          if (device === tv) remember({ ip, name: tv.name, apps });
+          if (device === tv) remember({ ip, name, serial, apps });
         },
         () => {
           // The remote still works without the app list; it is retried on the next connection.
@@ -116,14 +143,24 @@ export function createTvStore(phone: Phone) {
     }
   };
 
-  const connect = (ip: string): Promise<void> => {
+  const reconnect = (ip: string, tries: number) => {
+    if (tries >= retryMs.length) return;
+    retry = setTimeout(() => {
+      connect(ip, false).catch(() => {
+        // Superseded attempts resolve, so reaching here means this one really failed.
+        reconnect(ip, tries + 1);
+      });
+    }, retryMs[tries]);
+  };
+
+  const connect = (ip: string, asked: boolean): Promise<void> => {
     const address = ip.trim();
     if (!isHomeAddress(address)) {
       return Promise.reject(
         new CommandError("That isn't a home network address. It looks like 192.168.1.20."),
       );
     }
-    const p = open(address).finally(() => {
+    const p = open(address, asked).finally(() => {
       if (connecting === p) connecting = null;
     });
     connecting = p;
@@ -134,7 +171,7 @@ export function createTvStore(phone: Phone) {
   const run = async (action: (tv: FireTv) => Promise<unknown>) => {
     if (!device) {
       if (!state.tv) throw new CommandError('Connect your Fire TV first.');
-      await (connecting ?? connect(state.tv.ip));
+      await (connecting ?? connect(state.tv.ip, false));
     }
     if (!device) throw new CommandError('Not connected to the TV.');
     try {
@@ -160,21 +197,31 @@ export function createTvStore(phone: Phone) {
         const tv = await phone.load();
         set({ ready: true, tv: state.tv ?? tv });
       }
-      if (state.tv && !device && !connecting) await connect(state.tv.ip).catch(() => {});
+      if (interrupted) {
+        // The link may have died while the app was away, whether or not the user approved.
+        await connect(target, true).catch(() => {});
+        return;
+      }
+      if (state.tv && !device && !connecting) await connect(state.tv.ip, false).catch(() => {});
       // Creating the key is slow, so start before the user needs it.
       else if (!state.tv) await phone.key().catch(() => {});
     },
 
     /** iOS kills idle connections in the background; closing first makes returning predictable. */
     pause() {
-      // Leave a pending approval alone: glancing away from the app should not cancel it.
-      if (state.status === 'approve') return;
-      drop();
+      if (search) search.aborted = true;
       search = null;
-      set({ status: 'off', searching: false });
+      set({ searching: false });
+      // Glancing away should not cancel the prompt on the TV; `resume` starts a fresh attempt.
+      if (state.status === 'approve') {
+        interrupted = true;
+        return;
+      }
+      drop();
+      set({ status: 'off' });
     },
 
-    connect,
+    connect: (ip: string) => connect(ip, true),
 
     forget() {
       drop();
@@ -187,11 +234,17 @@ export function createTvStore(phone: Phone) {
       const mine = { aborted: false };
       search = mine;
       set({ searching: true, found: [] });
-      const found = await findTvs({ open: phone.open, known: state.tv?.ip, signal: mine });
-      if (search !== mine) return state.found;
-      search = null;
-      set({ searching: false, found });
-      return found;
+      try {
+        const self = await requireWifi();
+        const found = await findTvs({ open: phone.open, self, signal: mine });
+        if (search === mine) set({ found });
+      } finally {
+        if (search === mine) {
+          search = null;
+          set({ searching: false });
+        }
+      }
+      return state.found;
     },
 
     press: (key: RemoteKey) => run((tv) => tv.press(key)),

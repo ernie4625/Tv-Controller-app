@@ -8,8 +8,6 @@ import { createTvStore, type SavedTv, type TvStore } from '@/store/tv';
 
 import { nodeSocketTo, startFakeTv, systemRandom, type FakeTv } from './fake-tv';
 
-jest.mock('@react-native-async-storage/async-storage', () => ({}));
-
 const key = loadAdbKey(
   generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
     type: 'pkcs1',
@@ -23,17 +21,21 @@ const PACKAGES = 'package:com.netflix.ninja\npackage:com.amazon.avod\npackage:or
 let tv: FakeTv;
 let store: TvStore;
 let saved: SavedTv | null;
+let tvName: string;
+let serial: string;
+let wifi: string | null;
 
-const makeStore = () => {
+const makeStore = (retryMs: number[] = []) => {
   const phone: Phone = {
     open: nodeSocketTo(() => tv.port),
+    wifiAddress: async () => wifi,
     key: async () => key,
     load: async () => saved,
     save: async (t) => {
       saved = t;
     },
   };
-  return createTvStore(phone);
+  return createTvStore(phone, retryMs);
 };
 
 const until = async (ok: () => boolean) => {
@@ -44,8 +46,12 @@ const inputs = () => tv.commands.filter((c) => /^(input|monkey)/.test(c));
 
 beforeEach(async () => {
   saved = null;
+  tvName = 'Living Room\n';
+  serial = 'CUBE1';
+  wifi = '192.168.1.20';
   tv = await startFakeTv((c) => {
-    if (c.startsWith('settings')) return 'Living Room\n';
+    if (c.startsWith('settings')) return Buffer.from(tvName).toString('latin1');
+    if (c.startsWith('getprop')) return `${serial}\n`;
     if (c === 'pm list packages') return PACKAGES;
     if (c === 'pm list packages -3') return 'package:org.example.game\n';
     if (c.includes('com.amazon.avod')) return '** No activities found to run, monkey aborted.';
@@ -88,6 +94,60 @@ it('sends keys in order and bundles presses made while the TV is busy', async ()
   ]);
   await store.press('select');
   expect(inputs()).toEqual(['input keyevent 19', 'input keyevent 22 22 22', 'input keyevent 23']);
+});
+
+it('never lets a key overtake text or an app launch', async () => {
+  await store.connect(IP);
+  tv.delayMs = 30;
+  await Promise.all([
+    store.press('up'),
+    new Promise((r) => setTimeout(r, 10)).then(() =>
+      Promise.all([store.press('select'), store.typeText('news'), store.press('enter')]),
+    ),
+  ]);
+  expect(inputs()).toEqual([
+    'input keyevent 19',
+    'input keyevent 23',
+    `input text 'news'`,
+    'input keyevent 66',
+  ]);
+});
+
+it('shows accented TV names correctly', async () => {
+  tvName = 'José’s TV\n';
+  await store.connect(IP);
+  expect(store.get().tv?.name).toBe('José’s TV');
+});
+
+it('reconnects by itself when the link drops with the app open', async () => {
+  store = makeStore([10, 10]);
+  await store.connect(IP);
+  tv.dropAll();
+  await until(() => store.get().status === 'error');
+  await until(() => store.get().status === 'connected');
+  expect(tv.prompts).toBe(1);
+});
+
+it('stops trying to reconnect once the app is closed', async () => {
+  store = makeStore([30]);
+  await store.connect(IP);
+  tv.dropAll();
+  await until(() => store.get().status === 'error');
+  store.pause();
+  await new Promise((r) => setTimeout(r, 80));
+  expect(store.get().status).toBe('off');
+  expect(tv.sockets.size).toBe(0);
+});
+
+it('finishes pairing when the phone was locked during the prompt', async () => {
+  tv.approve = 'ignore';
+  const first = store.connect(IP);
+  await until(() => store.get().status === 'approve');
+  store.pause();
+  tv.approve = true;
+  await store.resume();
+  await first;
+  expect(store.get()).toMatchObject({ status: 'connected', tv: { ip: IP } });
 });
 
 it('recovers a dropped link on the next press', async () => {
@@ -146,18 +206,81 @@ it('keeps only real package names', () => {
   expect(buildAppList('package:a.b;ls\r\npackage:tv.pluto.android\r\n', '')).toHaveLength(1);
 });
 
-it('searches home networks only, known one first', async () => {
+it('searches only the network the phone is on', async () => {
   expect(isHomeAddress('172.32.0.1')).toBe(false);
   const tried: string[] = [];
-  const found = await findTvs({
-    known: '192.168.50.9',
-    open: async (host) => {
-      tried.push(host);
-      if (host !== '192.168.1.3') throw new Error('nothing');
-      return { write() {}, close() {}, onData() {}, onClose() {} };
+  const open = async (host: string) => {
+    tried.push(host);
+    if (host !== '192.168.50.3') throw new Error('nothing');
+    return { write() {}, close() {}, onData() {}, onClose() {} };
+  };
+  expect(await findTvs({ self: '192.168.50.9', open })).toEqual(['192.168.50.3']);
+  expect(tried).toHaveLength(253);
+  expect(tried.every((h) => h.startsWith('192.168.50.'))).toBe(true);
+  tried.length = 0;
+  expect(await findTvs({ self: '8.8.8.8', open })).toEqual([]);
+  expect(tried).toEqual([]);
+});
+
+it('stays quiet when the phone is not on Wi-Fi', async () => {
+  wifi = null;
+  await expect(store.search()).rejects.toThrow('home Wi-Fi');
+  await expect(store.connect(IP)).rejects.toThrow('home Wi-Fi');
+  expect(store.get().searching).toBe(false);
+  expect(tv.sockets.size).toBe(0);
+});
+
+it('sends nothing to a different device that took over the address', async () => {
+  await store.connect(IP);
+  store.pause();
+  serial = 'OTHER';
+  tv.commands.length = 0;
+  await expect(store.typeText('secret')).rejects.toThrow('different device');
+  expect(tv.commands.join()).not.toContain('secret');
+  expect(saved?.serial).toBe('CUBE1');
+  // Choosing it on purpose is allowed.
+  await store.connect(IP);
+  expect(saved?.serial).toBe('OTHER');
+});
+
+it('never asks the TV for approval again on its own', async () => {
+  await store.connect(IP);
+  store.pause();
+  tv.trusted.length = 0;
+  await store.resume();
+  expect(store.get().error).toMatch('no longer recognises');
+  expect(tv.prompts).toBe(1);
+  await store.connect(IP);
+  expect(tv.prompts).toBe(2);
+});
+
+it('caps what an oversized app list can store', () => {
+  const many = Array.from({ length: 5000 }, (_, i) => `package:a.b${i}`).join('\n');
+  expect(buildAppList(many, many + '\n' + many)).toHaveLength(200);
+});
+
+it('stops searching when the app leaves the screen', async () => {
+  let probes = 0;
+  store = createTvStore(
+    {
+      open: async () => {
+        probes++;
+        await new Promise((r) => setTimeout(r, 5));
+        throw new Error('nothing');
+      },
+      wifiAddress: async () => wifi,
+      key: async () => key,
+      load: async () => null,
+      save: async () => {},
     },
-  });
-  expect(found).toEqual(['192.168.1.3']);
-  expect(tried[0]).toBe('192.168.50.1');
-  expect(tried.every(isHomeAddress)).toBe(true);
+    [],
+  );
+  void store.search();
+  await until(() => probes > 32);
+  store.pause();
+  await new Promise((r) => setTimeout(r, 20));
+  const after = probes;
+  await new Promise((r) => setTimeout(r, 60));
+  expect(probes).toBe(after);
+  expect(store.get().searching).toBe(false);
 });

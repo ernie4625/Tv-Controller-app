@@ -35,6 +35,9 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
     /** Splits every reply into chunks of this many bytes. */
     chunk: 0,
     mute: false,
+    skipAuth: false,
+    /** Answers every command with this many empty packets. */
+    flood: 0,
     prompts: 0,
     delayMs: 0,
     sockets: new Set<Socket>(),
@@ -70,7 +73,8 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
     socket.on('data', (bytes: Buffer) => {
       for (const p of reader.push(bytes)) {
         if (tv.mute) continue;
-        if (p.command === CMD.CNXN) send(CMD.AUTH, 1, 0, token);
+        if (p.command === CMD.CNXN && tv.skipAuth) hello();
+        else if (p.command === CMD.CNXN) send(CMD.AUTH, 1, 0, token);
         else if (p.command === CMD.AUTH && p.arg0 === 2) {
           const expected = Buffer.concat([SHA1_PREFIX, token]);
           const ok = tv.trusted.some((k) => {
@@ -103,6 +107,7 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
           const id = ++remote;
           setTimeout(() => {
             send(CMD.OKAY, id, p.arg0);
+            for (let i = 0; i < tv.flood; i++) send(CMD.WRTE, id, p.arg0);
             const out = Buffer.from(run(cmd), 'latin1');
             for (let i = 0; i < out.length; i += 4096) {
               send(CMD.WRTE, id, p.arg0, out.subarray(i, i + 4096));

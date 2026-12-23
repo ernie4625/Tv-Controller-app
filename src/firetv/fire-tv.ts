@@ -1,5 +1,6 @@
 import { AdbClient, AdbError, type ConnectOptions } from './adb-client';
 import { buildAppList, isPackageName, type TvApp } from './apps';
+import { utf8 } from './bytes';
 import { KEY_CODES, type RemoteKey } from './keys';
 
 /** Problems with the request itself; the connection is fine. Safe to show as-is. */
@@ -7,24 +8,30 @@ export class CommandError extends Error {}
 
 /** Past this many waiting presses the TV is behind, and playing them all back later would surprise. */
 const MAX_WAITING_KEYS = 8;
+/** A press unanswered this long means the link is dead; waiting longer only delays reconnecting. */
+const KEY_TIMEOUT_MS = 4000;
+const LIST_LIMIT = 512 * 1024;
 
 /** A connected Fire TV: turns remote actions into commands, strictly in order. */
 export class FireTv {
-  private waiting: number[] = [];
-  private flushing: Promise<void> | null = null;
+  /** Presses still waiting to be sent, which later presses may join. */
+  private batch: { codes: number[]; sent: Promise<void> } | null = null;
   private tail: Promise<unknown> = Promise.resolve();
 
   private constructor(
     private readonly client: AdbClient,
     readonly name: string,
+    /** Tells this TV apart from another device at the same address. Empty if it won't say. */
+    readonly serial: string,
   ) {}
 
   static async connect(host: string, options: ConnectOptions): Promise<FireTv> {
     const client = await AdbClient.connect(host, options);
     try {
-      const model = (await client.shell('settings get global device_name')).trim();
-      const named = model && model !== 'null' && !/error|exception/i.test(model);
-      return new FireTv(client, named ? model.slice(0, 40) : 'Fire TV');
+      const name = utf8(await client.shell('settings get global device_name')).trim();
+      const named = name && name !== 'null' && !/error|exception/i.test(name);
+      const serial = (await client.shell('getprop ro.serialno')).trim().slice(0, 64);
+      return new FireTv(client, named ? [...name].slice(0, 40).join('') : 'Fire TV', serial);
     } catch (e) {
       client.close();
       throw e;
@@ -44,14 +51,18 @@ export class FireTv {
    * running are sent together in the next.
    */
   press(key: RemoteKey): Promise<void> {
-    if (this.waiting.length < MAX_WAITING_KEYS) this.waiting.push(KEY_CODES[key]);
-    this.flushing ??= this.enqueue(async () => {
-      this.flushing = null;
-      const codes = this.waiting;
-      this.waiting = [];
-      await this.client.shell(`input keyevent ${codes.join(' ')}`);
+    const code = KEY_CODES[key];
+    if (this.batch) {
+      if (this.batch.codes.length < MAX_WAITING_KEYS) this.batch.codes.push(code);
+      return this.batch.sent;
+    }
+    const codes = [code];
+    const sent = this.enqueue(async () => {
+      if (this.batch?.codes === codes) this.batch = null;
+      await this.client.shell(`input keyevent ${codes.join(' ')}`, KEY_TIMEOUT_MS);
     });
-    return this.flushing;
+    this.batch = { codes, sent };
+    return sent;
   }
 
   async typeText(text: string): Promise<void> {
@@ -82,12 +93,14 @@ export class FireTv {
 
   /** Runs beside the key queue, so a slow answer never delays a button press. */
   async listApps(): Promise<TvApp[]> {
-    const all = await this.client.shell('pm list packages', 15000);
-    const user = await this.client.shell('pm list packages -3', 15000);
+    const all = await this.client.shell('pm list packages', 15000, LIST_LIMIT);
+    const user = await this.client.shell('pm list packages -3', 15000, LIST_LIMIT);
     return buildAppList(all, user);
   }
 
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
+    // Whatever is pressed after this job must not join a batch queued before it.
+    this.batch = null;
     const next = this.tail.then(job);
     this.tail = next.catch(() => {});
     return next;
@@ -107,6 +120,8 @@ export function explain(e: unknown): string {
         return "Can't reach the TV. Check that it's on, that ADB Debugging is on, and that your iPhone is on the same Wi-Fi with Local Network allowed in iPhone Settings.";
       case 'not-approved':
         return 'The TV didn\'t approve this iPhone. Try again and choose "Always allow" on the TV.';
+      case 'unrecognised':
+        return 'The TV no longer recognises this iPhone. Connect to it again to approve it.';
       case 'unsupported':
         return "This TV answered in a way we don't support.";
       case 'lost':

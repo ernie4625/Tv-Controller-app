@@ -12,7 +12,7 @@ export const openNativeSocket: OpenSocket = (host, port, timeoutMs) =>
     let opened = false;
     let ended = false;
 
-    const socket = TcpSocket.createConnection({ host, port, connectTimeout: timeoutMs }, () => {
+    const socket = TcpSocket.createConnection({ host, port }, () => {
       if (ended) return;
       opened = true;
       clearTimeout(timer);
@@ -42,7 +42,8 @@ export const openNativeSocket: OpenSocket = (host, port, timeoutMs) =>
       if (opened) closeListeners.forEach((l) => l());
       else reject(reason);
     };
-    // The native timeout is not guaranteed on every iOS version, so keep our own.
+    // Never pass the library's own `connectTimeout`: on iOS it rounds down to whole seconds, so
+    // anything under 1000 ms becomes 0 and fails at once.
     const timer = setTimeout(() => {
       socket.destroy();
       end(new Error('timeout'));

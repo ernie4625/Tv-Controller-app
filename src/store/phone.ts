@@ -1,9 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
+import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
 
 import { generateAdbKey, loadAdbKey, type AdbKey } from '@/firetv/adb-key';
 import { openNativeSocket } from '@/firetv/native-socket';
+import { isHomeAddress } from '@/firetv/scan';
 import type { OpenSocket } from '@/firetv/socket';
 
 import type { SavedTv } from './tv';
@@ -11,6 +13,8 @@ import type { SavedTv } from './tv';
 /** Everything the TV store needs from the iPhone, in one place so tests can replace it. */
 export type Phone = {
   open: OpenSocket;
+  /** This iPhone's address on Wi-Fi, or null when it isn't on any. */
+  wifiAddress(): Promise<string | null>;
   key(): Promise<AdbKey>;
   load(): Promise<SavedTv | null>;
   save(tv: SavedTv | null): Promise<void>;
@@ -23,7 +27,8 @@ const KEYCHAIN = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONL
 let key: Promise<AdbKey> | null = null;
 
 async function readOrCreateKey(): Promise<AdbKey> {
-  const random = (count: number) => Crypto.getRandomBytes(count);
+  // Not getRandomBytes: in development builds that can fall back to Math.random.
+  const random = (count: number) => Crypto.getRandomValues(new Uint8Array(count));
   const saved = await SecureStore.getItemAsync(KEY_NAME, KEYCHAIN);
   if (saved) {
     try {
@@ -40,6 +45,16 @@ async function readOrCreateKey(): Promise<AdbKey> {
 export const phone: Phone = {
   open: openNativeSocket,
 
+  async wifiAddress() {
+    try {
+      // iOS reads this from the Wi-Fi interface only, so cellular and VPN never count.
+      const ip = await Network.getIpAddressAsync();
+      return isHomeAddress(ip) ? ip : null;
+    } catch {
+      return null;
+    }
+  },
+
   key() {
     key ??= readOrCreateKey().catch((e) => {
       key = null;
@@ -52,7 +67,12 @@ export const phone: Phone = {
     try {
       const raw = await AsyncStorage.getItem(TV_NAME);
       const tv = raw ? (JSON.parse(raw) as SavedTv) : null;
-      return tv && typeof tv.ip === 'string' && Array.isArray(tv.apps) ? tv : null;
+      return tv &&
+        typeof tv.ip === 'string' &&
+        typeof tv.serial === 'string' &&
+        Array.isArray(tv.apps)
+        ? tv
+        : null;
     } catch {
       return null;
     }

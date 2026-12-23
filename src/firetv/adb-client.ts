@@ -16,6 +16,7 @@ import type { ByteSocket, OpenSocket } from './socket';
 export type AdbFailure =
   | 'unreachable' // nothing answered on the port
   | 'not-approved' // the user did not accept the prompt on the TV
+  | 'unrecognised' // reconnecting, but the TV no longer knows this phone
   | 'unsupported' // answered, but not with the protocol we speak
   | 'lost' // was connected, now gone
   | 'timeout'; // connected, but a command got no reply
@@ -38,6 +39,8 @@ export type ConnectOptions = {
   /** How long the user has to accept the prompt on the TV. */
   approvalTimeoutMs?: number;
   onApprovalNeeded?: () => void;
+  /** Set when reconnecting without the user asking: fail instead of requesting approval again. */
+  mustKnowUs?: boolean;
   /** Handshake steps for the connection log. Never receives keys or typed text. */
   log?: (line: string) => void;
 };
@@ -46,10 +49,16 @@ type Stream = {
   remoteId: number;
   chunks: Uint8Array[];
   size: number;
+  limit: number;
   finish: (error?: AdbError) => void;
 };
 
-const MAX_OUTPUT = 4 * 1024 * 1024;
+/** Plenty for the short replies most commands give. */
+const DEFAULT_OUTPUT = 64 * 1024;
+/** Charged per packet, so a flood of empty ones hits the limit too. */
+const PACKET_COST = 64;
+/** A few late packets after a command ends are normal; a stream of them is an attack or a fault. */
+const MAX_STRAYS = 100;
 
 /** One authenticated connection to a TV. Dead once closed; make a new one to reconnect. */
 export class AdbClient {
@@ -57,6 +66,7 @@ export class AdbClient {
   private readonly reader = new PacketReader();
   private readonly closeListeners: (() => void)[] = [];
   private nextId = 1;
+  private strays = 0;
   private closed = false;
   private onHandshake: ((p: Packet) => void) | null = null;
   private failHandshake: ((e: AdbError) => void) | null = null;
@@ -100,7 +110,7 @@ export class AdbClient {
   }
 
   /** Runs a shell command and resolves with everything it printed. */
-  shell(command: string, timeoutMs = 8000): Promise<string> {
+  shell(command: string, timeoutMs = 8000, limit = DEFAULT_OUTPUT): Promise<string> {
     if (this.closed) return Promise.reject(new AdbError('lost', 'not connected'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -108,6 +118,7 @@ export class AdbClient {
         remoteId: 0,
         chunks: [],
         size: 0,
+        limit,
         finish: (error) => {
           clearTimeout(timer);
           this.streams.delete(id);
@@ -148,7 +159,10 @@ export class AdbClient {
           sent === 'public key' ? new AdbError('not-approved', 'TV closed the connection') : e,
         );
       this.onHandshake = (p) => {
-        if (p.command === CMD.CNXN) {
+        if (p.command === CMD.CNXN && sent === 'nothing') {
+          // A real Fire TV always checks who is calling. One that doesn't may be an impostor.
+          settle(new AdbError('unsupported', 'connected without asking who we are'));
+        } else if (p.command === CMD.CNXN) {
           log('Connected');
           settle();
         } else if (p.command === CMD.AUTH && p.arg0 === AUTH_TOKEN) {
@@ -157,6 +171,8 @@ export class AdbClient {
             sent = 'signature';
             this.send(CMD.AUTH, AUTH_SIGNATURE, 0, binaryToBytes(o.key.sign(p.data)));
             wait(brief, () => new AdbError('timeout', 'no reply to signature'));
+          } else if (sent === 'signature' && o.mustKnowUs) {
+            settle(new AdbError('unrecognised', 'TV does not know this phone'));
           } else if (sent === 'signature') {
             log('TV does not know this phone; waiting for approval on the TV');
             sent = 'public key';
@@ -201,11 +217,15 @@ export class AdbClient {
         break;
       case CMD.WRTE:
         if (!stream) {
+          if (++this.strays > MAX_STRAYS) {
+            this.shutdown(new AdbError('unsupported', 'too many unexpected replies'));
+            break;
+          }
           this.send(CMD.CLSE, 0, p.arg0);
           break;
         }
-        stream.size += p.data.length;
-        if (stream.size > MAX_OUTPUT) {
+        stream.size += p.data.length + PACKET_COST;
+        if (stream.size > stream.limit) {
           this.shutdown(new AdbError('unsupported', 'reply too long'));
           break;
         }
