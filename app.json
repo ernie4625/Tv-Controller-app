@@ -1,27 +1,23 @@
 {
   "expo": {
-    "name": "Clicker",
+    "name": "CouchPilot",
     "slug": "tv-controller-app",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "clicker",
+    "scheme": "couchpilot",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0D10",
     "ios": {
-      "bundleIdentifier": "com.ernie4625.clicker",
+      "bundleIdentifier": "com.ernie4625.couchpilot",
       "supportsTablet": false,
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "Clicker needs access to your local network to find and control the TVs and streaming devices on your Wi-Fi. Nothing leaves your home network.",
-        "NSBonjourServices": ["_amzn-wplay._tcp"],
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSAppTransportSecurity": {
-          "NSAllowsLocalNetworking": true
-        }
+        "NSLocalNetworkUsageDescription": "CouchPilot uses your home network to find and control your Fire TV. Nothing leaves your home network.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "com.ernie4625.clicker",
+      "package": "com.ernie4625.couchpilot",
       "adaptiveIcon": {
         "backgroundColor": "#0B0D10",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -42,7 +38,8 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,
