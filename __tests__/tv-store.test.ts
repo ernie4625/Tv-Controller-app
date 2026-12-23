@@ -232,6 +232,19 @@ it('checks identity when a pairing resumes, and only resumes it on the same Wi-F
   expect(store.get().error).toMatch('home Wi-Fi');
 });
 
+it('never resumes to the saved TV from another network', async () => {
+  await store.connect(IP);
+  store.pause();
+  wifi = '10.9.9.9';
+  opens = 0;
+  await expect(store.connect(IP)).rejects.toThrow('home Wi-Fi');
+  void store.connect(IP).catch(() => {});
+  store.pause();
+  await store.resume();
+  expect(opens).toBe(0);
+  expect(saved?.network).toBe('192.168.1');
+});
+
 it('stays cancelled when the TV approves too late', async () => {
   tv.approve = 'ignore';
   void store.connect(IP);

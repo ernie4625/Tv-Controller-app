@@ -141,6 +141,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
     drop();
     target = ip;
     awaited = origin !== 'auto';
+    network = '';
     const mine = attempt;
     const current = () => mine === attempt;
     const log = (line: string) => {
@@ -151,7 +152,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
       const here = networkOf(await requireWifi());
       if (!current()) return;
       network = here;
-      if ((origin === 'auto' || origin === 'again') && here !== state.tv?.network) {
+      if (state.tv?.ip === ip && here !== state.tv.network) {
         throw new NoWifiError('Join your home Wi-Fi on this iPhone, then try again.');
       }
       const key = await phone.key();
