@@ -1,5 +1,5 @@
 import { AdbClient, AdbError, type ConnectOptions } from './adb-client';
-import { buildAppList, isPackageName, type TvApp } from './apps';
+import { buildAppList, idsFor, isPackageName, parseCurrentApp, type TvApp } from './apps';
 import { utf8 } from './bytes';
 import { KEY_CODES, type RemoteKey } from './keys';
 
@@ -77,18 +77,32 @@ export class FireTv {
     await this.enqueue(() => this.client.shell(command));
   }
 
-  async launch(app: { id: string; name: string }): Promise<void> {
+  /** Opens the app and returns the ID that worked, since some apps go by more than one. */
+  async launch(app: TvApp): Promise<string> {
     if (!isPackageName(app.id)) throw new CommandError("That app can't be opened.");
+    return this.enqueue(async () => {
+      for (const id of idsFor(app)) {
+        const output = await this.client.shell(
+          `monkey -p ${id} -c android.intent.category.LAUNCHER ` +
+            `-c android.intent.category.LEANBACK_LAUNCHER 1 2>&1`,
+          15000,
+        );
+        if (!/No activities found|monkey aborted/i.test(output)) return id;
+      }
+      throw new CommandError(
+        `${app.name} didn't open. Hold its button to remove it, or add it again.`,
+      );
+    });
+  }
+
+  /** The app on the TV screen right now. */
+  async currentApp(): Promise<string> {
     const output = await this.enqueue(() =>
-      this.client.shell(
-        `monkey -p ${app.id} -c android.intent.category.LAUNCHER ` +
-          `-c android.intent.category.LEANBACK_LAUNCHER 1 2>&1`,
-        15000,
-      ),
+      this.client.shell("dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp='", 8000),
     );
-    if (/No activities found|monkey aborted/i.test(output)) {
-      throw new CommandError(`${app.name} couldn't be opened. Is it still installed?`);
-    }
+    const id = parseCurrentApp(output);
+    if (!id) throw new CommandError('Open the app on the TV first, then save it.');
+    return id;
   }
 
   /** Runs beside the key queue, so a slow answer never delays a button press. */
@@ -121,7 +135,7 @@ export function explain(e: unknown): string {
       case 'not-approved':
         return 'The TV didn\'t approve this iPhone. Try again and choose "Always allow" on the TV.';
       case 'unrecognised':
-        return 'The TV no longer recognises this iPhone. Connect to it again to approve it.';
+        return 'The TV no longer recognizes this iPhone. Connect to it again to approve it.';
       case 'unsupported':
         return "This TV answered in a way we don't support.";
       case 'lost':

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { AdbError } from '@/firetv/adb-client';
-import type { TvApp } from '@/firetv/apps';
+import { DEFAULT_APPS, type TvApp } from '@/firetv/apps';
 import { CommandError, FireTv, explain } from '@/firetv/fire-tv';
 import type { RemoteKey } from '@/firetv/keys';
 import { findTvs, isHomeAddress } from '@/firetv/scan';
@@ -18,6 +18,12 @@ export type SavedTv = {
   apps: TvApp[];
 };
 
+/** How the user arranged their remote. Kept when the TV is forgotten or replaced. */
+export type RemoteSetup = { apps: readonly TvApp[]; finish: string };
+
+const MAX_APPS = 29;
+const MAX_NAME = 24;
+
 /**
  * Who started a connection. `user`: chose this TV just now. `resumed`: finishing a pairing that was
  * cut short by leaving the app. `auto`: nobody asked, so be strict about what we connect to.
@@ -28,6 +34,7 @@ export type TvState = {
   /** False until the saved TV has been read at launch. */
   ready: boolean;
   tv: SavedTv | null;
+  remote: RemoteSetup;
   status: 'off' | 'preparing' | 'connecting' | 'approve' | 'connected' | 'error';
   error: string | null;
   /** Steps of the latest connection attempt, for troubleshooting. Holds no keys or typed text. */
@@ -39,6 +46,7 @@ export type TvState = {
 const INITIAL: TvState = {
   ready: false,
   tv: null,
+  remote: { apps: DEFAULT_APPS, finish: 'green' },
   status: 'off',
   error: null,
   log: [],
@@ -91,6 +99,16 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
       // Not being saved only means reconnecting by hand next launch.
     });
   };
+
+  const arrange = (patch: Partial<RemoteSetup>) => {
+    const remote = { ...state.remote, ...patch };
+    set({ remote });
+    phone.saveRemote(remote).catch(() => {
+      // Kept until the app closes.
+    });
+  };
+  const arrangeApps = (change: (apps: TvApp[]) => TvApp[]) =>
+    arrange({ apps: change([...state.remote.apps]) });
 
   const drop = () => {
     attempt++;
@@ -203,7 +221,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
   };
 
   /** Runs an action, first reconnecting if the link dropped since the last one. */
-  const run = async (action: (tv: FireTv) => Promise<unknown>) => {
+  const run = async <T>(action: (tv: FireTv) => Promise<T>): Promise<T> => {
     if (!device) {
       if (!state.tv) throw new CommandError('Connect your Fire TV first.');
       tries = 0;
@@ -211,7 +229,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
     }
     if (!device) throw new CommandError('Not connected to the TV.');
     try {
-      await action(device);
+      return await action(device);
     } catch (e) {
       throw new CommandError(explain(e));
     }
@@ -230,8 +248,8 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
     /** Call at launch and whenever the app returns to the screen. */
     async resume() {
       if (!state.ready) {
-        const tv = await phone.load();
-        set({ ready: true, tv: state.tv ?? tv });
+        const [tv, remote] = await Promise.all([phone.load(), phone.loadRemote()]);
+        set({ ready: true, tv: state.tv ?? tv, remote: remote ?? state.remote });
       }
       tries = 0;
       const cut = interrupted;
@@ -297,7 +315,40 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
 
     press: (key: RemoteKey) => run((tv) => tv.press(key)),
     typeText: (text: string) => run((tv) => tv.typeText(text)),
-    launch: (app: TvApp) => run((tv) => tv.launch(app)),
+    async launch(app: TvApp) {
+      const id = await run((tv) => tv.launch(app));
+      // Remember which ID worked, so the next launch is quicker.
+      if (!state.remote.apps.some((a) => a.id === id)) {
+        arrangeApps((apps) => apps.map((a) => (a.id === app.id ? { ...a, id } : a)));
+      }
+    },
+    currentApp: () => run((tv) => tv.currentApp()),
+
+    /** Adds a button. An app already there, by ID or name, is updated in place instead. */
+    addApp(app: TvApp) {
+      const name = app.name.trim().slice(0, MAX_NAME) || 'App';
+      const same = (a: TvApp) => a.id === app.id || a.name.toLowerCase() === name.toLowerCase();
+      arrangeApps((apps) => {
+        const at = apps.findIndex(same);
+        if (at < 0) {
+          if (apps.length >= MAX_APPS)
+            throw new CommandError('The remote is full. Remove an app first.');
+          return [...apps, { id: app.id, name }];
+        }
+        return apps.flatMap((a, i) => (i === at ? [{ id: app.id, name }] : same(a) ? [] : [a]));
+      });
+    },
+    removeApp: (id: string) => arrangeApps((apps) => apps.filter((a) => a.id !== id)),
+    moveApp(id: string, by: -1 | 1) {
+      arrangeApps((apps) => {
+        const from = apps.findIndex((a) => a.id === id);
+        const to = from + by;
+        if (from < 0 || to < 0 || to >= apps.length) return apps;
+        [apps[from], apps[to]] = [apps[to], apps[from]];
+        return apps;
+      });
+    },
+    setFinish: (finish: string) => arrange({ finish }),
   };
 }
 

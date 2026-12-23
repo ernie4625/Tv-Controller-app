@@ -17,6 +17,7 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "resolver": "react-native-worklets/jest/resolver",
     "testMatch": [
       "**/__tests__/**/*.test.ts?(x)"
     ]

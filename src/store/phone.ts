@@ -8,7 +8,7 @@ import { openNativeSocket } from '@/firetv/native-socket';
 import { isHomeAddress } from '@/firetv/scan';
 import type { OpenSocket } from '@/firetv/socket';
 
-import type { SavedTv } from './tv';
+import type { RemoteSetup, SavedTv } from './tv';
 
 /** Everything the TV store needs from the iPhone, in one place so tests can replace it. */
 export type Phone = {
@@ -18,10 +18,13 @@ export type Phone = {
   key(): Promise<AdbKey>;
   load(): Promise<SavedTv | null>;
   save(tv: SavedTv | null): Promise<void>;
+  loadRemote(): Promise<RemoteSetup | null>;
+  saveRemote(setup: RemoteSetup): Promise<void>;
 };
 
 const KEY_NAME = 'adb-private-key';
 const TV_NAME = 'tv';
+const REMOTE_NAME = 'remote';
 const KEYCHAIN = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
 let key: Promise<AdbKey> | null = null;
@@ -83,4 +86,21 @@ export const phone: Phone = {
     if (tv) await AsyncStorage.setItem(TV_NAME, JSON.stringify(tv));
     else await AsyncStorage.removeItem(TV_NAME);
   },
+
+  async loadRemote() {
+    try {
+      const raw = await AsyncStorage.getItem(REMOTE_NAME);
+      const setup = raw ? (JSON.parse(raw) as RemoteSetup) : null;
+      return setup &&
+        typeof setup.finish === 'string' &&
+        Array.isArray(setup.apps) &&
+        setup.apps.every((a) => typeof a?.id === 'string' && typeof a.name === 'string')
+        ? setup
+        : null;
+    } catch {
+      return null;
+    }
+  },
+
+  saveRemote: (setup) => AsyncStorage.setItem(REMOTE_NAME, JSON.stringify(setup)),
 };

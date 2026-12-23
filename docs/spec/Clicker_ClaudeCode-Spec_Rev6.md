@@ -1,0 +1,58 @@
+# CouchPilot: iPhone remote for Fire TV
+
+**Project brief, Rev 6.** Status: IN DEVELOPMENT, nothing tested on hardware yet.
+Rev 6: fresh start (ED's call). Fire TV only, new name, new design, old Roku code and brand logos removed. Earlier revisions are in `docs/spec/`; bump the Rev here, never edit those.
+
+## Goal
+
+ED and his wife control the Fire TV Cube at home from their iPhones: move around, open Netflix or any other app in one tap, volume, power, typing. Selling it is decided only after they have used it at home and like it.
+
+Not now: Roku and other TVs, Android, payments, App Store listing.
+
+## Decisions
+
+| Topic         | Decision                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| Name          | CouchPilot for now. Final name and bundle ID are chosen before the first store release                       |
+| TV            | Fire TV Cube. Developer options already unlocked by ED. Last known address 192.168.1.3                       |
+| Connection    | ADB over Wi-Fi, port 5555. Public protocol, needs the user's approval on the TV                              |
+| Known limit   | Newer Fire TV Sticks reportedly run Vega OS, which has no ADB. Matters only if we sell                       |
+| App framework | Expo SDK 57, React Native, TypeScript strict, Expo Router. Needs a real build, not Expo Go                   |
+| Look          | ED picks from the design options                                                                             |
+| Logos         | No other company's logo or name in the app name, icon or artwork. Plain app names on launch buttons are fine |
+| Privacy       | Talks only to the TV on the home network. No accounts, analytics or tracking                                 |
+
+## Code map
+
+- `src/firetv/`: everything that talks to the TV. No React in here. `socket.ts` is the seam between the real iPhone socket and tests
+- `src/store/`: the saved TV, connection state, reconnecting. `phone.ts` is the only file that touches iPhone storage
+- `src/ui/`, `src/app/`: components and screens
+- `__tests__/fake-tv.ts`: a pretend Fire TV over real TCP. It checks our key and signature with Node's own crypto, independently of our code
+
+## Rules
+
+1. Use the product team (`.claude/skills/team/SKILL.md`), sized to the job. Outputs are the working app and a few lines of status. No report files.
+2. ED approves requirements, how a new design looks, and releases or spending. The team decides the rest.
+3. Say implemented, untested or tested on hardware. Only ED's own test earns the last one: this environment cannot reach the TV or the iPhones.
+4. No critical or high security finding that ships in the app goes out without being fixed or replaced. Build-tool findings are fixed when a compatible update exists.
+5. Anything sent to the TV's shell is validated or quoted. Never log typed text or keys.
+6. Keep dependencies few. Add Expo packages with `npx expo install`. Never create or edit `ios/` or `android/`; configure in `app.json`.
+7. Expo changes every SDK: check the installed version's docs or `.d.ts` files, not memory.
+8. Before every commit: `npm run check`. Never force-push. Pull requests only when ED asks.
+9. This is ED's personal project: no employer branding or footer.
+
+## Getting it onto the iPhones
+
+Needs the Apple Developer Program ($99/yr, not enrolled as far as we know), an `EXPO_TOKEN` in the environment settings (never in chat) and `api.expo.dev` allowed by the network settings. Then `npx eas-cli@latest device:create` once per iPhone and `npx eas-cli@latest build --profile preview --platform ios`.
+
+## Home test checklist (ED, on the Cube)
+
+- [ ] Search finds the Cube, or the typed address connects
+- [ ] The TV asks for approval once; "Always allow" still holds after restarting the app and the Cube
+- [ ] Arrows and OK feel immediate; Back, Home and Menu behave like the real remote
+- [ ] Play/Pause, Rewind and Fast-forward work in Netflix and Prime Video
+- [ ] Volume, Mute and Power work
+- [ ] Netflix opens in one tap from inside another app
+- [ ] Typing lands in the Fire TV search box
+- [ ] Leaving the app and coming back reconnects by itself
+- [ ] Both iPhones work

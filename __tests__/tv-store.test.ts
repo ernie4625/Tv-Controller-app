@@ -4,7 +4,7 @@ import { loadAdbKey } from '@/firetv/adb-key';
 import { buildAppList, isPackageName } from '@/firetv/apps';
 import { findTvs, isHomeAddress } from '@/firetv/scan';
 import type { Phone } from '@/store/phone';
-import { createTvStore, type SavedTv, type TvStore } from '@/store/tv';
+import { createTvStore, type RemoteSetup, type SavedTv, type TvStore } from '@/store/tv';
 
 import { nodeSocketTo, startFakeTv, systemRandom, type FakeTv } from './fake-tv';
 
@@ -21,6 +21,8 @@ const PACKAGES = 'package:com.netflix.ninja\npackage:com.amazon.avod\npackage:or
 let tv: FakeTv;
 let store: TvStore;
 let saved: SavedTv | null;
+let savedRemote: RemoteSetup | null;
+let screen: string;
 let tvName: string;
 let serial: string;
 let wifi: string | null;
@@ -39,6 +41,10 @@ const makeStore = (retryMs: number[] = []) => {
     save: async (t) => {
       saved = t;
     },
+    loadRemote: async () => savedRemote,
+    saveRemote: async (r) => {
+      savedRemote = r;
+    },
   };
   return createTvStore(phone, retryMs);
 };
@@ -51,6 +57,8 @@ const inputs = () => tv.commands.filter((c) => /^(input|monkey)/.test(c));
 
 beforeEach(async () => {
   saved = null;
+  savedRemote = null;
+  screen = '';
   tvName = 'Living Room\n';
   serial = 'CUBE1';
   wifi = '192.168.1.20';
@@ -58,10 +66,11 @@ beforeEach(async () => {
   opens = 0;
   tv = await startFakeTv((c) => {
     if (c.startsWith('settings')) return Buffer.from(tvName).toString('latin1');
+    if (c.startsWith('dumpsys window')) return screen;
     if (c.startsWith('getprop')) return `${serial}\n`;
     if (c === 'pm list packages') return PACKAGES;
     if (c === 'pm list packages -3') return 'package:org.example.game\n';
-    if (c.includes('com.amazon.avod')) return '** No activities found to run, monkey aborted.';
+    if (/firebat|hulu/.test(c)) return '** No activities found to run, monkey aborted.';
     return '';
   });
   store = makeStore();
@@ -76,7 +85,7 @@ it('connects, names the TV, lists apps and remembers it', async () => {
   await store.connect(` ${IP} `);
   expect(store.get()).toMatchObject({ status: 'connected', tv: { name: 'Living Room', ip: IP } });
   await until(() => saved?.apps.length === 3);
-  expect(saved?.apps.map((a) => a.name)).toEqual(['Netflix', 'Prime Video', 'org.example.game']);
+  expect(saved?.apps.map((a) => a.name)).toEqual(['Netflix', 'Prime Video', 'Example Game']);
 });
 
 it('reconnects by itself after an app restart without asking again', async () => {
@@ -253,14 +262,12 @@ it('types text without letting it become a command', async () => {
 
 it('opens apps, and says when one will not open', async () => {
   await store.connect(IP);
-  await store.launch({ id: 'com.netflix.ninja', name: 'Netflix', color: '' });
+  await store.launch({ id: 'com.netflix.ninja', name: 'Netflix' });
   expect(inputs()[0]).toMatch(/^monkey -p com\.netflix\.ninja /);
-  await expect(
-    store.launch({ id: 'com.amazon.avod', name: 'Prime Video', color: '' }),
-  ).rejects.toThrow("Prime Video couldn't be opened");
-  await expect(store.launch({ id: 'a.b;reboot', name: 'x', color: '' })).rejects.toThrow(
-    "can't be opened",
+  await expect(store.launch({ id: 'com.hulu.plus', name: 'Hulu' })).rejects.toThrow(
+    "Hulu didn't open",
   );
+  await expect(store.launch({ id: 'a.b;reboot', name: 'x' })).rejects.toThrow("can't be opened");
   expect(tv.commands.join()).not.toContain('reboot');
 });
 
@@ -332,7 +339,7 @@ it('never asks the TV for approval again on its own', async () => {
   store.pause();
   tv.trusted.length = 0;
   await store.resume();
-  expect(store.get().error).toMatch('no longer recognises');
+  expect(store.get().error).toMatch('no longer recognizes');
   expect(tv.prompts).toBe(1);
   await store.connect(IP);
   expect(tv.prompts).toBe(2);
@@ -356,6 +363,8 @@ it('stops searching when the app leaves the screen', async () => {
       key: async () => key,
       load: async () => null,
       save: async () => {},
+      loadRemote: async () => null,
+      saveRemote: async () => {},
     },
     [],
   );
@@ -367,4 +376,45 @@ it('stops searching when the app leaves the screen', async () => {
   await new Promise((r) => setTimeout(r, 60));
   expect(probes).toBe(after);
   expect(store.get().searching).toBe(false);
+});
+
+it('records the app on the TV screen, but never the home screen', async () => {
+  await store.connect(IP);
+  screen = [
+    '  mCurrentFocus=Window{1f2 u0 PopupWindow:3c}',
+    '  mFocusedApp=AppWindowToken{9 token=Token{8 ActivityRecord{7 u0 org.example.game/.Main t12}}}',
+  ].join('\n');
+  expect(await store.currentApp()).toBe('org.example.game');
+  screen =
+    '  mCurrentFocus=Window{1 u0 com.amazon.tv.launcher/com.amazon.tv.launcher.ui.HomeActivity}';
+  await expect(store.currentApp()).rejects.toThrow('Open the app on the TV first');
+  screen = '  mCurrentFocus=Window{1 u0 a.b;reboot/x}';
+  await expect(store.currentApp()).rejects.toThrow('Open the app on the TV first');
+});
+
+it('falls back to the other ID an app goes by, and remembers it', async () => {
+  await store.connect(IP);
+  const prime = () => store.get().remote.apps.find((a) => a.name === 'Prime Video')!;
+  expect(prime().id).toBe('com.amazon.firebat');
+  await store.launch(prime());
+  expect(prime().id).toBe('com.amazon.avod');
+});
+
+it('adds, corrects, moves and removes app buttons, and keeps them', async () => {
+  const names = () => store.get().remote.apps.map((a) => a.name);
+  expect(names()).toEqual(['Netflix', 'Prime Video', 'YouTube', 'HBO Max', 'Paramount+']);
+  store.addApp({ id: 'org.example.game', name: ' Game ' });
+  store.addApp({ id: 'com.other.paramount', name: 'paramount+' });
+  expect(store.get().remote.apps.slice(4)).toEqual([
+    { id: 'com.other.paramount', name: 'paramount+' },
+    { id: 'org.example.game', name: 'Game' },
+  ]);
+  store.moveApp('org.example.game', -1);
+  store.moveApp('com.netflix.ninja', -1);
+  store.removeApp('com.wbd.stream');
+  expect(names()).toEqual(['Netflix', 'Prime Video', 'YouTube', 'Game', 'paramount+']);
+  store.forget();
+  store = makeStore();
+  await store.resume();
+  expect(names()).toEqual(['Netflix', 'Prime Video', 'YouTube', 'Game', 'paramount+']);
 });

@@ -1,7 +1,7 @@
 # CouchPilot: iPhone remote for Fire TV
 
-**Project brief, Rev 6.** Status: IN DEVELOPMENT, nothing tested on hardware yet.
-Rev 6: fresh start (ED's call). Fire TV only, new name, new design, old Roku code and brand logos removed. Earlier revisions are in `docs/spec/`; bump the Rev here, never edit those.
+**Project brief, Rev 7.** Status: IN DEVELOPMENT, nothing tested on hardware yet.
+Rev 7: design A chosen, screens built, app buttons recorded from the TV. Rev 6: fresh start (ED's call). Fire TV only, new name, new design, old Roku code and brand logos removed. Earlier revisions are in `docs/spec/`; bump the Rev here, never edit those.
 
 ## Goal
 
@@ -11,22 +11,23 @@ Not now: Roku and other TVs, Android, payments, App Store listing.
 
 ## Decisions
 
-| Topic         | Decision                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| Name          | CouchPilot for now. Final name and bundle ID are chosen before the first store release                       |
-| TV            | Fire TV Cube. Developer options already unlocked by ED. Last known address 192.168.1.3                       |
-| Connection    | ADB over Wi-Fi, port 5555. Public protocol, needs the user's approval on the TV                              |
-| Known limit   | Newer Fire TV Sticks reportedly run Vega OS, which has no ADB. Matters only if we sell                       |
-| App framework | Expo SDK 57, React Native, TypeScript strict, Expo Router. Needs a real build, not Expo Go                   |
-| Look          | ED picks from the design options                                                                             |
-| Logos         | No other company's logo or name in the app name, icon or artwork. Plain app names on launch buttons are fine |
-| Privacy       | Talks only to the TV on the home network. No accounts, analytics or tracking                                 |
+| Topic         | Decision                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| Name          | CouchPilot for now. Final name and bundle ID are chosen before the first store release                        |
+| TV            | Fire TV Cube. Developer options already unlocked by ED. Last known address 192.168.1.3                        |
+| Connection    | ADB over Wi-Fi, port 5555. Public protocol, needs the user's approval on the TV                               |
+| Known limit   | Newer Fire TV Sticks reportedly run Vega OS, which has no ADB. Matters only if we sell                        |
+| App framework | Expo SDK 57, React Native, TypeScript strict, Expo Router. Needs a real build, not Expo Go                    |
+| Look          | Design A, "In Hand": a 3D metal remote, everything on one screen, panels open from the top. ED chose it       |
+| App buttons   | Start with Netflix, Prime Video, YouTube, HBO Max, Paramount+. "Add app": open an app on the TV, tap Save app |
+| Logos         | No other company's logo or name in the app name, icon or artwork. Plain app names on launch buttons are fine  |
+| Privacy       | Talks only to the TV on the home network. No accounts, analytics or tracking                                  |
 
 ## Code map
 
 - `src/firetv/`: everything that talks to the TV. No React in here. `socket.ts` is the seam between the real iPhone socket and tests
 - `src/store/`: the saved TV, connection state, reconnecting. `phone.ts` is the only file that touches iPhone storage
-- `src/ui/`, `src/app/`: components and screens
+- `src/ui/`: the remote and its panels. `theme.ts` holds colors and sizes. `src/app/` only connects them to the app's lifecycle
 - `__tests__/fake-tv.ts`: a pretend Fire TV over real TCP. It checks our key and signature with Node's own crypto, independently of our code
 
 ## Rules
@@ -52,7 +53,11 @@ Needs the Apple Developer Program ($99/yr, not enrolled as far as we know), an `
 - [ ] Arrows and OK feel immediate; Back, Home and Menu behave like the real remote
 - [ ] Play/Pause, Rewind and Fast-forward work in Netflix and Prime Video
 - [ ] Volume, Mute and Power work
-- [ ] Netflix opens in one tap from inside another app
+- [ ] Netflix opens in one tap from inside another app. So do Prime Video, YouTube, HBO Max and Paramount+ (their IDs are best guesses)
+- [ ] Add app: open an app on the TV, tap Save app, and its new button opens it. Hold a button to rename, move or remove it
+- [ ] Holding an arrow scrolls and stops when you let go
+- [ ] The first press wakes a sleeping Cube
+- [ ] Connecting works while the iPhone is plugged into a computer
 - [ ] Typing lands in the Fire TV search box
 - [ ] Leaving the app and coming back reconnects by itself
 - [ ] Both iPhones work
