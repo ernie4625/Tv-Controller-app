@@ -1,8 +1,8 @@
 # Clicker — Universal TV Remote (Fire TV + Roku)
 
-**Claude Code Project Brief & Build Guide — Rev 4 (phone-only workflow)**
-Status: IN DEVELOPMENT — M1 (scaffold) implemented, untested on hardware. Working name "Clicker" — final app name and bundle ID are chosen at M7, after home beta testing (see §9).
-Rev 4 changes: final app name / bundle ID decision deferred to M7 (ED's call). Rev 3 changes: repo is `ernie4625/Tv-Controller-app` (not `clicker-remote`); routes live in `src/app/` (Expo SDK 57 template); Expo working notes added (§10); Apple Developer enrollment noted as a blocker for installable builds. Prior revisions are kept unchanged in `docs/spec/`.
+**Claude Code Project Brief & Build Guide — Rev 5 (phone-only workflow)**
+Status: IN DEVELOPMENT — M1 (scaffold) and M2 (Roku) implemented, untested on hardware. Working name "Clicker" — final app name and bundle ID are chosen at M7, after home beta testing (see §9).
+Rev 5 changes: product team added (§11); Fire TV on iPhones at ED's home comes first, Roku work is parked, selling is decided only after it works at home. Rev 4 changes: final app name / bundle ID decision deferred to M7 (ED's call). Rev 3 changes: repo is `ernie4625/Tv-Controller-app` (not `clicker-remote`); routes live in `src/app/` (Expo SDK 57 template); Expo working notes added (§10); Apple Developer enrollment noted as a blocker for installable builds. Prior revisions are kept unchanged in `docs/spec/`.
 
 ---
 
@@ -331,4 +331,13 @@ Use `eas update --branch preview` instead of a full build when a milestone chang
 
 ---
 
-_Rev 4 — in development, phone-only workflow. M1 implemented; nothing tested on hardware yet._
+## 11. Product team
+
+- Agents are in `.claude/agents/`, the workflow is `.claude/skills/team/SKILL.md`. Use it for every feature, fix and release, sized to the job.
+- Outputs are the working app and a short status to ED. No report files.
+- ED approves three things: requirements, how a new design looks, and releases.
+- **Current priority:** ED's Fire TV controlled from iPhones at home (M3, M4). Roku is parked: keep the code, spend no effort on it. Paywall and store work (M6, M7) wait until ED has used the app at home and decided to sell it.
+
+---
+
+_Rev 5 — in development, phone-only workflow. M1 and M2 implemented; nothing tested on hardware yet._
