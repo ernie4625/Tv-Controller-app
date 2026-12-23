@@ -1,0 +1,7 @@
+{
+  "name": "decode-uri-component",
+  "version": "1.0.0",
+  "description": "Our linear-time replacement for the npm package of this name, whose 0.x releases can be frozen by malformed input. Remove when Expo Router no longer uses query-string (SDK 58).",
+  "main": "index.js",
+  "license": "MIT"
+}

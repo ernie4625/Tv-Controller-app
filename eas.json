@@ -9,11 +9,13 @@
       "channel": "preview",
       "ios": {
         "resourceClass": "m-medium"
-      }
+      },
+      "node": "22.24.0"
     },
     "production": {
       "channel": "production",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "node": "22.24.0"
     }
   },
   "submit": {

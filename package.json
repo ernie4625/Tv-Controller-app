@@ -23,6 +23,7 @@
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "decode-uri-component": "file:./vendor/decode-uri-component",
     "expo": "~57.0.25",
     "expo-application": "~57.0.3",
     "expo-constants": "~57.0.19",
@@ -61,5 +62,26 @@
     "react-dom": "19.2.3",
     "react-test-renderer": "19.2.3",
     "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "overrides": {
+    "decode-uri-component": "$decode-uri-component",
+    "simple-plist": {
+      "plist": "5.2.2"
+    },
+    "jsdom": {
+      "parse5": "8.1.1"
+    },
+    "@types/jsdom": {
+      "parse5": "8.1.1"
+    },
+    "expo-updates": {
+      "glob": "14.0.9"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "11.0.22"
+    }
   }
 }
