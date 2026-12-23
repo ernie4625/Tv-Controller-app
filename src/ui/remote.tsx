@@ -62,6 +62,8 @@ export function Remote() {
   const close = useCallback(() => setOpen(null), []);
   const [mode, setMode] = useState<'use' | 'record'>('use');
   const recording = mode === 'record' && s.tv !== null;
+  // Forgetting the TV ends it for good, not just until the next TV.
+  if (mode === 'record' && !s.tv) setMode('use');
   const [added, setAdded] = useState<{ id: string } | null>(null);
   const swapped = useRef(0);
   const session = useRef(0);

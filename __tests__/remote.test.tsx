@@ -319,6 +319,8 @@ it('forgetting while recording leaves recording', async () => {
   fireEvent.press(screen.getByText('Forget this TV'));
   fireEvent.press(screen.getByText('Close'));
   expect(screen.queryByText('Save app')).toBeNull();
+  await link();
+  expect(screen.queryByText('Save app')).toBeNull();
 });
 it('double tap on Add app does not save', async () => {
   await link();

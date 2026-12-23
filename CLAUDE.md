@@ -60,4 +60,7 @@ Needs the Apple Developer Program ($99/yr, not enrolled as far as we know), an `
 - [ ] Connecting works while the iPhone is plugged into a computer
 - [ ] Typing lands in the Fire TV search box
 - [ ] Leaving the app and coming back reconnects by itself
+- [ ] The arrow ring and volume bar tilt under the thumb without any part disappearing
+- [ ] App buttons sit three to a row, and swiping between app pages opens nothing
+- [ ] First connection: Cancel works, and leaving the app during the TV's approval prompt and coming back still shows what to do
 - [ ] Both iPhones work
