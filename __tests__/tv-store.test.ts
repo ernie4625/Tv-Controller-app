@@ -232,7 +232,20 @@ it('checks identity when a pairing resumes, and only resumes it on the same Wi-F
   expect(store.get().error).toMatch('home Wi-Fi');
 });
 
-it('does not reconnect by itself from another network', async () => {
+it('stays cancelled when the TV approves too late', async () => {
+  tv.approve = 'ignore';
+  void store.connect(IP);
+  await until(() => store.get().status === 'approve');
+  store.cancel();
+  await until(() => tv.sockets.size === 0);
+  tv.approve = true;
+  store.pause();
+  await store.resume();
+  expect(store.get()).toMatchObject({ status: 'off', tv: null });
+  expect(saved).toBeNull();
+});
+
+it('does not reconnect to the saved TV from another network', async () => {
   await store.connect(IP);
   store.pause();
   wifi = '10.9.9.9';
@@ -240,6 +253,7 @@ it('does not reconnect by itself from another network', async () => {
   await store.resume();
   expect(opens).toBe(0);
   await expect(store.press('up')).rejects.toThrow('home Wi-Fi');
+  await expect(store.connect(IP)).rejects.toThrow('home Wi-Fi');
   expect(opens).toBe(0);
 });
 
@@ -329,7 +343,10 @@ it('sends nothing to a different device that took over the address', async () =>
   await expect(store.typeText('secret')).rejects.toThrow('different device');
   expect(tv.commands.join()).not.toContain('secret');
   expect(saved?.serial).toBe('CUBE1');
-  // Choosing it on purpose is allowed.
+  // Asking for the saved TV by hand is no reason to trust something else.
+  await expect(store.connect(IP)).rejects.toThrow('different device');
+  expect(saved?.serial).toBe('CUBE1');
+  store.forget();
   await store.connect(IP);
   expect(saved?.serial).toBe('OTHER');
 });
@@ -409,6 +426,9 @@ it('adds, corrects, moves and removes app buttons, and keeps them', async () => 
     { id: 'com.other.paramount', name: 'paramount+' },
     { id: 'org.example.game', name: 'Game' },
   ]);
+  store.renameApp('org.example.game', 'Netflix'); // Same name on purpose: neither may vanish.
+  expect(names()).toHaveLength(6);
+  store.renameApp('org.example.game', 'Game');
   store.moveApp('org.example.game', -1);
   store.moveApp('com.netflix.ninja', -1);
   store.removeApp('com.wbd.stream');

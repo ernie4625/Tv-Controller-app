@@ -10,6 +10,7 @@ import Animated, {
 import grain from '../../assets/images/grain.png';
 
 import { gradient, type Finish, type Metrics } from './theme';
+import { TiltLayer } from './tilt-layer';
 
 const SPRING = { stiffness: 130, damping: 15, mass: 1 };
 const limit = (n: number) => Math.max(-1, Math.min(1, n));
@@ -74,38 +75,40 @@ export function Body(p: { m: Metrics; f: Finish; children: ReactNode }) {
           side,
         ]}
       />
-      <Animated.View style={[styles.fill, tilt]}>
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            gradient(p.f.rim),
-            { borderRadius: radius },
-            {
-              boxShadow:
-                'inset 1px 1px 1px rgba(255,255,255,0.55), inset -1px -1px 2px rgba(0,0,0,0.6)',
-            },
-          ]}
-        />
-        <View
-          style={[
-            styles.face,
-            gradient(p.f.face),
-            { top: rim, left: rim, right: rim, bottom: rim, borderRadius: radius - rim },
-          ]}
-        >
-          <Image source={grain} style={styles.grain} resizeMode="stretch" />
-          <Animated.View
+      <TiltLayer touchable>
+        <Animated.View style={[styles.fill, tilt]}>
+          <View
             style={[
-              styles.sheen,
-              gradient(
-                'linear-gradient(118deg, rgba(255,250,235,0) 36%, rgba(255,250,235,0.03) 41%, rgba(255,250,235,0.15) 48%, rgba(255,250,235,0.05) 54%, rgba(255,250,235,0) 61%)',
-              ),
-              light,
+              StyleSheet.absoluteFill,
+              gradient(p.f.rim),
+              { borderRadius: radius },
+              {
+                boxShadow:
+                  'inset 1px 1px 1px rgba(255,255,255,0.55), inset -1px -1px 2px rgba(0,0,0,0.6)',
+              },
             ]}
           />
-        </View>
-        {p.children}
-      </Animated.View>
+          <View
+            style={[
+              styles.face,
+              gradient(p.f.face),
+              { top: rim, left: rim, right: rim, bottom: rim, borderRadius: radius - rim },
+            ]}
+          >
+            <Image source={grain} style={styles.grain} resizeMode="stretch" />
+            <Animated.View
+              style={[
+                styles.sheen,
+                gradient(
+                  'linear-gradient(118deg, rgba(255,250,235,0) 36%, rgba(255,250,235,0.03) 41%, rgba(255,250,235,0.15) 48%, rgba(255,250,235,0.05) 54%, rgba(255,250,235,0) 61%)',
+                ),
+                light,
+              ]}
+            />
+          </View>
+          {p.children}
+        </Animated.View>
+      </TiltLayer>
     </View>
   );
 }

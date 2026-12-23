@@ -11,6 +11,7 @@ import type { RemoteKey } from '@/firetv/keys';
 
 import { capShadow, Key, Legend } from './key';
 import { BRASS_CAP, COLOR, gradient, type Finish, type Metrics } from './theme';
+import { TiltLayer } from './tilt-layer';
 import { usePress } from './use-press';
 
 type Direction = 'up' | 'right' | 'down' | 'left';
@@ -41,35 +42,37 @@ export function Ring(p: { press: (key: RemoteKey) => Promise<unknown>; m: Metric
   return (
     <View style={{ width: size, height: size }}>
       <View style={[StyleSheet.absoluteFill, styles.pad, { borderRadius: size / 2 }]} />
-      <View
-        style={[
-          styles.ring,
-          gradient(p.f.ring),
-          { margin: u(7), borderRadius: size, boxShadow: capShadow(false) },
-          { transform: held ? TILT[held] : [{ translateY: -3 }] },
-        ]}
-      >
+      <TiltLayer>
         <View
           style={[
-            styles.dish,
-            gradient(p.f.dish),
-            { margin: u(11), borderRadius: size },
-            { boxShadow: 'inset 3px 5px 12px rgba(0,0,0,0.5)' },
+            styles.ring,
+            gradient(p.f.ring),
+            { margin: u(7), borderRadius: size, boxShadow: capShadow(false) },
+            { transform: held ? TILT[held] : [{ translateY: -3 }] },
           ]}
         >
-          {held && (
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                { borderRadius: size },
-                gradient(
-                  `linear-gradient(${SHADE[held]}deg, rgba(0,0,0,0) 48%, rgba(0,0,0,0.62) 100%)`,
-                ),
-              ]}
-            />
-          )}
+          <View
+            style={[
+              styles.dish,
+              gradient(p.f.dish),
+              { margin: u(11), borderRadius: size },
+              { boxShadow: 'inset 3px 5px 12px rgba(0,0,0,0.5)' },
+            ]}
+          >
+            {held && (
+              <View
+                style={[
+                  StyleSheet.absoluteFill,
+                  { borderRadius: size },
+                  gradient(
+                    `linear-gradient(${SHADE[held]}deg, rgba(0,0,0,0) 48%, rgba(0,0,0,0.62) 100%)`,
+                  ),
+                ]}
+              />
+            )}
+          </View>
         </View>
-      </View>
+      </TiltLayer>
       <Quarters size={size} press={p.press} onHold={setHeld} />
       {DIRECTIONS.map((d) => (
         <Chevron key={d} d={d} m={p.m} lit={held === d} press={p.press} />

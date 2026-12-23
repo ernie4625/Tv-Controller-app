@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { guessName, knownName, type TvApp } from '@/firetv/apps';
+import { guessName, idsFor, knownName, type TvApp } from '@/firetv/apps';
 import { explain } from '@/firetv/fire-tv';
 import { tvStore, useTv } from '@/store';
 
@@ -8,21 +8,20 @@ import { Btn, Field, Heading, Note, Panel, Problem, Row } from './panel';
 import { FINISHES } from './theme';
 
 /** Runs an action and keeps its error message for the panel to show. */
-function useAction() {
-  const [busy, setBusy] = useState(false);
+function useAction(startBusy = false) {
+  const [busy, setBusy] = useState(startBusy);
   const [error, setError] = useState<string | null>(null);
   const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setError(null);
-    try {
-      await action();
-      return true;
-    } catch (e) {
-      setError(explain(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    // Not try/finally: React Compiler skips components that use it.
+    const problem = await action().then(
+      () => null,
+      (e: unknown) => explain(e),
+    );
+    setError(problem);
+    setBusy(false);
+    return problem === null;
   };
   return { busy, error, run };
 }
@@ -84,8 +83,19 @@ export function TvPanel(p: { onClose: () => void }) {
   const { error, run } = useAction();
   const working = s.status === 'preparing' || s.status === 'connecting';
 
-  const connect = async (ip: string) => {
-    if (await run(() => tvStore.connect(ip))) p.onClose();
+  // Closes itself once a connection the user asked for here is up, even if the app was left meanwhile.
+  const waiting = useRef(false);
+  const { onClose } = p;
+  useEffect(() => {
+    if (s.status !== 'connected' || !waiting.current) return;
+    waiting.current = false;
+    onClose();
+  }, [s.status, onClose]);
+  const connect = (ip: string) => {
+    // Set after the call: it moves the status away from an older 'connected' first.
+    const done = run(() => tvStore.connect(ip));
+    waiting.current = true;
+    return done;
   };
   const search = async () => {
     await run(() => tvStore.search());
@@ -100,7 +110,7 @@ export function TvPanel(p: { onClose: () => void }) {
           allow from this computer”, then choose OK.
         </Note>
         <Note>Only accept it while you are connecting one of your own phones.</Note>
-        <Btn title="Cancel" onPress={() => tvStore.pause()} />
+        <Btn title="Cancel" onPress={() => tvStore.cancel()} />
       </Panel>
     );
   }
@@ -206,8 +216,14 @@ function AddressField(p: { value: string; onChange: (v: string) => void; onSubmi
 /** Every app installed on the TV that isn't on the remote yet. */
 export function ListPanel(p: { onPick: (app: TvApp) => void; onClose: () => void }) {
   const s = useTv();
-  const here = new Set(s.remote.apps.flatMap((a) => [a.id, a.name]));
-  const apps = (s.tv?.apps ?? []).filter((a) => !here.has(a.id) && !here.has(a.name));
+  const { busy, error, run } = useAction(true);
+  // Read again each time, so an app downloaded a minute ago is there.
+  useEffect(() => {
+    void run(() => tvStore.refreshApps());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening
+  }, []);
+  const here = new Set(s.remote.apps.flatMap(idsFor));
+  const apps = (s.tv?.apps ?? []).filter((a) => !here.has(a.id));
   return (
     <Panel title="Apps on your TV" onClose={p.onClose}>
       {apps.map((a) => (
@@ -218,23 +234,36 @@ export function ListPanel(p: { onPick: (app: TvApp) => void; onClose: () => void
           onPress={() => p.onPick(a)}
         />
       ))}
-      <Note>
-        {apps.length
-          ? 'Some names are guesses. You can rename an app after picking it.'
-          : 'Nothing more to add. If an app is missing, open it on the TV and tap Save app instead.'}
-      </Note>
+      <Problem text={error} />
+      {busy ? (
+        <Note>Reading the apps on your TV…</Note>
+      ) : (
+        !error && (
+          <Note>
+            {apps.length
+              ? 'Some names are guesses. You can name an app after picking it.'
+              : 'Nothing more to add. If an app is missing, open it on the TV and tap Save app instead.'}
+          </Note>
+        )
+      )}
     </Panel>
   );
 }
 
 /** Names a newly added app, or changes one already on the remote. */
-export function AppPanel(p: { app: TvApp; onClose: () => void }) {
+export function AppPanel(p: { app: TvApp; onAdded: (app: TvApp) => void; onClose: () => void }) {
   const s = useTv();
   const at = s.remote.apps.findIndex((a) => a.id === p.app.id);
   const [name, setName] = useState(p.app.name || guessName(p.app.id));
   const { error, run } = useAction();
   const save = async () => {
-    if (await run(async () => tvStore.addApp({ id: p.app.id, name }))) p.onClose();
+    const saved = await run(async () => {
+      if (at < 0) tvStore.addApp({ id: p.app.id, name });
+      else tvStore.renameApp(p.app.id, name);
+    });
+    if (!saved) return;
+    if (at < 0) p.onAdded({ id: p.app.id, name });
+    p.onClose();
   };
   return (
     <Panel title={at < 0 ? 'Name this app' : p.app.name} onClose={p.onClose}>

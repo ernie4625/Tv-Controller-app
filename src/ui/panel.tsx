@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import {
+  AccessibilityInfo,
   Modal,
   Pressable,
   ScrollView,
@@ -14,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLOR, gradient } from './theme';
 
 /** Opens from the top, so the iPhone keyboard never covers it. */
-export function Panel(p: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet(p: { onClose: () => void; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
     <Modal transparent animationType="fade" onRequestClose={p.onClose}>
@@ -25,23 +26,30 @@ export function Panel(p: { title: string; onClose: () => void; children: ReactNo
           style={StyleSheet.absoluteFill}
           onPress={p.onClose}
         />
-        <View
-          accessibilityViewIsModal
-          onAccessibilityEscape={p.onClose}
-          style={[styles.panel, gradient('linear-gradient(165deg, #1b1e1d 0%, #0a0b0b 55%)')]}
-        >
-          <View style={styles.head}>
-            <Text style={styles.title} accessibilityRole="header">
-              {p.title}
-            </Text>
-            <Btn title="Close" onPress={p.onClose} />
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-            {p.children}
-          </ScrollView>
-        </View>
+        {p.children}
       </View>
     </Modal>
+  );
+}
+
+export function Panel(p: { title: string; onClose: () => void; children: ReactNode }) {
+  useAnnounce(p.title);
+  return (
+    <View
+      accessibilityViewIsModal
+      onAccessibilityEscape={p.onClose}
+      style={[styles.panel, gradient('linear-gradient(165deg, #1b1e1d 0%, #0a0b0b 55%)')]}
+    >
+      <View style={styles.head}>
+        <Text style={styles.title} accessibilityRole="header">
+          {p.title}
+        </Text>
+        <Btn title="Close" onPress={p.onClose} />
+      </View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {p.children}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -85,12 +93,21 @@ export const Heading = (p: { children: string }) => (
   </Text>
 );
 
-export const Problem = (p: { text: string | null }) =>
-  p.text ? (
+export function Problem(p: { text: string | null }) {
+  useAnnounce(p.text);
+  return p.text ? (
     <Text style={styles.problem} accessibilityRole="alert">
       {p.text}
     </Text>
   ) : null;
+}
+
+/** VoiceOver on iPhone doesn't notice new text by itself. */
+export function useAnnounce(text: string | null) {
+  useEffect(() => {
+    if (text) AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+}
 
 export function Field({ grow, ...p }: TextInputProps & { grow?: boolean }) {
   return (

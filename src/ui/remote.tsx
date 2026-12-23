@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,15 +8,21 @@ import { explain } from '@/firetv/fire-tv';
 import type { RemoteKey } from '@/firetv/keys';
 import { tvStore, useTv, type TvState } from '@/store';
 
-import { AppGrid, RecordBar } from './apps';
+import { AppGrid, RECORD_HELP, RecordBar } from './apps';
 import { Body } from './body';
 import { Key, Legend, type IconName } from './key';
+import { Sheet } from './panel';
 import { AppPanel, ListPanel, TvPanel, TypePanel } from './panels';
 import { Ring } from './ring';
 import { Rocker } from './rocker';
 import { COLOR, FINISHES, gradient, RED_CAP, useMetrics } from './theme';
 
 type Open = null | 'tv' | 'type' | 'list' | { app: TvApp };
+/** Longer than a double tap. */
+const SETTLE_MS = 500;
+/** What fits in the little display; the TV panel shows the rest. */
+const MAX_SAY = 85;
+
 type Say = { text: string; bad?: boolean } | null;
 
 const NAMES: Partial<Record<RemoteKey, string>> = {
@@ -53,11 +59,29 @@ export function Remote() {
   const { u } = m;
   const f = FINISHES[s.remote.finish] ?? FINISHES.green;
   const [open, setOpen] = useState<Open>(null);
-  const [recording, setRecording] = useState(false);
+  const close = useCallback(() => setOpen(null), []);
+  const [mode, setMode] = useState<'use' | 'record'>('use');
+  const recording = mode === 'record' && s.tv !== null;
+  const [added, setAdded] = useState<{ id: string } | null>(null);
+  const swapped = useRef(0);
+  const session = useRef(0);
   const [saving, setSaving] = useState(false);
   const [say, setSay] = useState<Say>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  /** Swaps the app buttons for the Save bar, or back. Anything still being saved is dropped. */
+  const record = (on: boolean) => {
+    swapped.current = Date.now();
+    session.current++;
+    setSaving(false);
+    setMode(on ? 'record' : 'use');
+    if (on) AccessibilityInfo.announceForAccessibility(RECORD_HELP);
+  };
+  /** Ignores the second half of a double tap, which would land on whatever just appeared there. */
+  const settled = (action: () => void) => {
+    if (Date.now() - swapped.current > SETTLE_MS) action();
+  };
 
   const tell = (text: string, bad = false) => {
     clearTimeout(timer.current);
@@ -86,32 +110,46 @@ export function Remote() {
   const press = (key: RemoteKey) => act(NAMES[key] ?? key, () => tvStore.press(key));
 
   const saveCurrent = async () => {
+    const mine = session.current;
     setSaving(true);
-    try {
-      const id = await tvStore.currentApp();
-      add({ id, name: knownName(id) ?? '' });
-    } catch (e) {
-      tell(explain(e), true);
-    } finally {
-      setSaving(false);
-    }
+    // Not try/finally: React Compiler would skip this whole component.
+    await tvStore.currentApp().then(
+      (id) => {
+        if (mine === session.current) add({ id, name: knownName(id) ?? '' });
+      },
+      (e: unknown) => {
+        if (mine === session.current) tell(explain(e), true);
+      },
+    );
+    if (mine === session.current) setSaving(false);
   };
   /** Apps we know get their name at once; the rest ask for one. */
   const add = (app: TvApp) => {
+    record(false);
+    const button = tvStore.buttonFor(app.id);
+    if (button) {
+      // Keep the name the user gave it, but trust the ID the TV reports.
+      if (button.id !== app.id) tvStore.correctApp(button.id, app.id);
+      setOpen(null);
+      setAdded({ id: app.id });
+      tell(`${button.name} is on the remote`);
+      AccessibilityInfo.announceForAccessibility(`${button.name} is on the remote`);
+      return;
+    }
     if (!knownName(app.id)) {
-      setRecording(false);
       setOpen({ app });
       return;
     }
+    setOpen(null);
     try {
       tvStore.addApp(app);
-      setOpen(null);
-      setRecording(false);
-      tell(`${app.name} added`);
     } catch (e) {
-      setOpen(null);
       tell(explain(e), true);
+      return;
     }
+    setAdded({ id: app.id });
+    tell(`${app.name} added`);
+    AccessibilityInfo.announceForAccessibility(`${app.name} added`);
   };
 
   const round = { width: u(58), height: u(58) };
@@ -192,32 +230,40 @@ export function Remote() {
                 m={m}
                 f={f}
                 busy={saving}
-                onSave={() => void saveCurrent()}
-                onList={() => setOpen('list')}
-                onCancel={() => setRecording(false)}
+                onSave={() => settled(() => void saveCurrent())}
+                onList={() => settled(() => setOpen('list'))}
+                onCancel={() => settled(() => record(false))}
               />
             ) : (
               <AppGrid
                 m={m}
                 f={f}
                 apps={s.remote.apps}
+                show={added}
                 onOpen={(app) =>
-                  void act(`Opening ${app.name}`, () => tvStore.launch(app)).catch(() => {})
+                  settled(() => {
+                    act(`Opening ${app.name}`, () => tvStore.launch(app)).catch(() => {});
+                  })
                 }
                 onEdit={(app) => setOpen({ app })}
-                onAdd={() => (s.tv ? setRecording(true) : setOpen('tv'))}
+                onAdd={() => settled(() => (s.tv ? record(true) : setOpen('tv')))}
               />
             )}
           </View>
         </View>
       </Body>
 
-      {open === 'type' && <TypePanel onClose={() => setOpen(null)} />}
-      {open === 'list' && <ListPanel onPick={add} onClose={() => setOpen(null)} />}
-      {open !== null && typeof open === 'object' && (
-        <AppPanel key={open.app.id} app={open.app} onClose={() => setOpen(null)} />
+      {/* One sheet whose contents change: iOS won't open a second one while the first is closing. */}
+      {open !== null && (
+        <Sheet onClose={close}>
+          {open === 'type' && <TypePanel onClose={close} />}
+          {open === 'list' && <ListPanel onPick={add} onClose={close} />}
+          {open === 'tv' && <TvPanel onClose={close} />}
+          {typeof open === 'object' && (
+            <AppPanel key={open.app.id} app={open.app} onAdded={setAdded} onClose={close} />
+          )}
+        </Sheet>
       )}
-      {open === 'tv' && <TvPanel onClose={() => setOpen(null)} />}
     </SafeAreaView>
   );
 }
@@ -237,6 +283,9 @@ function status(s: TvState): { text: string; dot: string } {
   }
 }
 
+const brief = (text: string) =>
+  text.length > MAX_SAY ? `${text.split('. ')[0]}. Tap here for help.` : text;
+
 /** The little display: which TV, how the link is, and what was just pressed. */
 function Glass(p: { s: TvState; say: Say; radius: number; onPress: () => void }) {
   const now = status(p.s);
@@ -255,7 +304,7 @@ function Glass(p: { s: TvState; say: Say; radius: number; onPress: () => void })
       <View style={styles.lines}>
         {p.say?.bad ? (
           <Text style={styles.bad} numberOfLines={3} maxFontSizeMultiplier={1.1}>
-            {p.say.text}
+            {brief(p.say.text)}
           </Text>
         ) : (
           <>

@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { TvApp } from '@/firetv/apps';
@@ -7,7 +7,9 @@ import type { TvApp } from '@/firetv/apps';
 import { Cap, Legend, type IconName } from './key';
 import { BRASS_CAP, COLOR, type Finish, type Metrics } from './theme';
 
-const PER_PAGE = 6;
+export const RECORD_HELP = 'Open the app on your TV with this remote, then tap Save app.';
+const PER_ROW = 3;
+const PER_PAGE = 2 * PER_ROW;
 
 type Common = { m: Metrics; f: Finish };
 
@@ -15,6 +17,8 @@ type Common = { m: Metrics; f: Finish };
 export function AppGrid(
   p: Common & {
     apps: readonly TvApp[];
+    /** Turns to this app's page, so a new button is seen. */
+    show: { id: string } | null;
     onOpen: (app: TvApp) => void;
     onEdit: (app: TvApp) => void;
     onAdd: () => void;
@@ -27,9 +31,16 @@ export function AppGrid(
     cells.slice(i * PER_PAGE, (i + 1) * PER_PAGE),
   );
   const width = p.m.width - u(9);
+  const scroll = useRef<ScrollView>(null);
+  const { show } = p;
+  const showPage = show ? Math.floor(p.apps.findIndex((a) => a.id === show.id) / PER_PAGE) : -1;
+  useEffect(() => {
+    if (show && showPage >= 0) scroll.current?.scrollTo({ x: showPage * width, animated: false });
+  }, [show, showPage, width]);
   return (
     <View style={{ marginHorizontal: -u(13.5) }}>
       <ScrollView
+        ref={scroll}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
@@ -38,36 +49,40 @@ export function AppGrid(
         scrollEventThrottle={64}
       >
         {pages.map((items, i) => (
-          <View
-            key={i}
-            style={[
-              styles.page,
-              { width, columnGap: u(12), rowGap: u(11), paddingHorizontal: u(13.5) },
-              { height: u(121), paddingVertical: u(5) },
-            ]}
-          >
-            {items.map((app) =>
-              app ? (
-                <AppKey
-                  key={app.id}
-                  {...p}
-                  label={`Open ${app.name}`}
-                  hint="Hold to change or remove it"
-                  text={app.name}
-                  onPress={() => p.onOpen(app)}
-                  onLongPress={() => p.onEdit(app)}
-                />
-              ) : (
-                <AppKey
-                  key="add"
-                  {...p}
-                  label="Add an app"
-                  text="Add app"
-                  icon="plus"
-                  onPress={p.onAdd}
-                />
-              ),
-            )}
+          <View key={i} style={{ width, rowGap: u(11), padding: u(5), paddingHorizontal: u(13.5) }}>
+            {[items.slice(0, PER_ROW), items.slice(PER_ROW)].map((row, r) => (
+              <View key={r} style={[styles.row, { columnGap: u(12), height: u(50) }]}>
+                {Array.from({ length: PER_ROW }, (_, c) => {
+                  const app = row[c];
+                  if (app === undefined) return <View key={c} style={styles.cell} />;
+                  if (app === null) {
+                    return (
+                      <AppKey
+                        key="add"
+                        m={p.m}
+                        f={p.f}
+                        label="Add an app"
+                        text="Add app"
+                        icon="plus"
+                        onPress={p.onAdd}
+                      />
+                    );
+                  }
+                  return (
+                    <AppKey
+                      key={app.id}
+                      m={p.m}
+                      f={p.f}
+                      label={`Open ${app.name}`}
+                      hint="Hold to change or remove it"
+                      text={app.name}
+                      onPress={() => p.onOpen(app)}
+                      onLongPress={() => p.onEdit(app)}
+                    />
+                  );
+                })}
+              </View>
+            ))}
           </View>
         ))}
       </ScrollView>
@@ -86,10 +101,10 @@ export function RecordBar(
   const { u } = p.m;
   return (
     <View style={{ height: u(130), justifyContent: 'space-between' }}>
-      <Text style={styles.help} accessibilityLiveRegion="polite">
-        Open the app on your TV with this remote, then tap Save app.
+      <Text style={styles.help} maxFontSizeMultiplier={1.15}>
+        {RECORD_HELP}
       </Text>
-      <View style={[styles.page, { columnGap: u(12), marginBottom: u(16) }]}>
+      <View style={[styles.row, { columnGap: u(12), height: u(50), marginBottom: u(16) }]}>
         <AppKey {...p} label="Cancel" text="Cancel" onPress={p.onCancel} />
         <AppKey
           {...p}
@@ -139,7 +154,7 @@ function AppKey(
       onLongPress={p.onLongPress}
       accessibilityActions={p.onLongPress && [{ name: 'longpress', label: 'Change' }]}
       onAccessibilityAction={p.onLongPress}
-      style={{ width: (p.m.width - u(60)) / 3, height: u(50) }}
+      style={styles.cell}
     >
       {({ pressed }) => (
         <Cap
@@ -171,7 +186,9 @@ function AppKey(
 }
 
 const styles = StyleSheet.create({
-  page: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'flex-start' },
+  // Equal shares, never wrapping: exact widths can round up and push the last button off.
+  row: { flexDirection: 'row' },
+  cell: { flex: 1 },
   dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', gap: 7 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(243,236,219,0.35)' },
   dotOn: { backgroundColor: COLOR.legend },

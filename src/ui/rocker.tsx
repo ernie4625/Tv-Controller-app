@@ -5,6 +5,7 @@ import type { RemoteKey } from '@/firetv/keys';
 
 import { capShadow, Legend, WELL_SHADOW } from './key';
 import { COLOR, gradient, type Finish, type Metrics } from './theme';
+import { TiltLayer } from './tilt-layer';
 import { usePress } from './use-press';
 
 type Side = 'volumeDown' | 'volumeUp';
@@ -25,21 +26,23 @@ export function Rocker(p: { press: (key: RemoteKey) => Promise<unknown>; m: Metr
           { top: -well, left: -well, right: -well, bottom: -well, borderRadius: u(32) },
         ]}
       />
-      <View
-        style={[
-          StyleSheet.absoluteFill,
-          styles.cap,
-          gradient(p.f.cap),
-          { borderRadius: u(28), paddingHorizontal: u(24) },
-          { boxShadow: capShadow(false), transform: tip },
-        ]}
-      >
-        <Legend icon="minus" size={u(26)} lit={held === 'volumeDown'} />
-        <Text style={styles.label} allowFontScaling={false}>
-          VOL
-        </Text>
-        <Legend icon="plus" size={u(26)} lit={held === 'volumeUp'} />
-      </View>
+      <TiltLayer>
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            styles.cap,
+            gradient(p.f.cap),
+            { borderRadius: u(28), paddingHorizontal: u(24) },
+            { boxShadow: capShadow(false), transform: tip },
+          ]}
+        >
+          <Legend icon="minus" size={u(26)} lit={held === 'volumeDown'} />
+          <Text style={styles.label} allowFontScaling={false}>
+            VOL
+          </Text>
+          <Legend icon="plus" size={u(26)} lit={held === 'volumeUp'} />
+        </View>
+      </TiltLayer>
       <View style={[StyleSheet.absoluteFill, styles.halves]}>
         <Half side="volumeDown" label="Volume down" press={p.press} onHold={setHeld} />
         <Half side="volumeUp" label="Volume up" press={p.press} onHold={setHeld} />

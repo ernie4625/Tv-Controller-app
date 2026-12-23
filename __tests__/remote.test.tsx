@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { generateKeyPairSync } from 'crypto';
 
 import { loadAdbKey } from '@/firetv/adb-key';
+import { DEFAULT_APPS } from '@/firetv/apps';
 import { tvStore } from '@/store';
 import { plain } from '@/ui/panels';
 import { Remote } from '@/ui/remote';
@@ -42,7 +43,8 @@ let onScreen = '';
 const sent = () => mockTv.commands.filter((c) => /^(input|monkey)/.test(c));
 const focus = (id: string) => `  mCurrentFocus=Window{1 u0 ${id}/${id}.Main}`;
 
-beforeAll(async () => {
+beforeEach(async () => {
+  onScreen = '';
   mockTv = await startFakeTv((c) => {
     if (c.startsWith('settings')) return 'Living Room\n';
     if (c.startsWith('getprop')) return 'CUBE1\n';
@@ -51,12 +53,19 @@ beforeAll(async () => {
     return '';
   });
   await tvStore.resume();
+  for (const a of tvStore.get().remote.apps) tvStore.removeApp(a.id);
+  for (const a of DEFAULT_APPS) tvStore.addApp(a);
 });
-afterAll(async () => {
-  tvStore.pause();
+afterEach(async () => {
+  await act(async () => {
+    tvStore.forget();
+  });
   await mockTv.stop();
 });
-beforeEach(() => (mockTv.commands.length = 0));
+const settle = () => wait(520);
+const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+const link = () => act(() => tvStore.connect('192.168.1.3'));
+const names = () => tvStore.get().remote.apps.map((a) => a.name);
 
 it('asks for a TV before anything else, and connects by address', async () => {
   render(<Remote />);
@@ -67,12 +76,14 @@ it('asks for a TV before anything else, and connects by address', async () => {
 });
 
 it('sends a press once for a touch, and once for VoiceOver', async () => {
+  await link();
   render(<Remote />);
   const home = screen.getByLabelText('Home');
   fireEvent(home, 'pressIn');
   fireEvent(home, 'pressOut');
   fireEvent.press(home);
   await waitFor(() => expect(sent()).toEqual(['input keyevent 3']));
+  await wait(350);
   fireEvent.press(home);
   await waitFor(() => expect(sent()).toEqual(['input keyevent 3', 'input keyevent 3']));
   fireEvent(screen.getByLabelText('Left'), 'accessibilityTap');
@@ -80,9 +91,9 @@ it('sends a press once for a touch, and once for VoiceOver', async () => {
 });
 
 it('repeats while held and stops on release', async () => {
+  await link();
   render(<Remote />);
   const ring = screen.getByTestId('ring', { includeHiddenElements: true });
-  const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
   fireEvent(ring, 'pressIn', { nativeEvent: { locationX: 5, locationY: 120 } });
   await wait(900);
   fireEvent(ring, 'pressOut');
@@ -95,9 +106,11 @@ it('repeats while held and stops on release', async () => {
 });
 
 it('records the app that is open on the TV', async () => {
+  await link();
   render(<Remote />);
   fireEvent.press(screen.getByLabelText('Add an app'));
   onScreen = focus('com.amazon.tv.launcher');
+  await settle();
   fireEvent.press(screen.getByText('Save app'));
   expect(await screen.findByText('Open the app on the TV first, then save it.')).toBeTruthy();
 
@@ -108,13 +121,16 @@ it('records the app that is open on the TV', async () => {
   fireEvent.changeText(field, 'Game');
   fireEvent.press(screen.getByText('Add to remote'));
 
+  await settle();
   fireEvent.press(await screen.findByLabelText('Open Game'));
   await waitFor(() => expect(sent().join()).toContain('monkey -p org.example.game '));
 });
 
 it('adds from the list, then renames and removes', async () => {
+  await link();
   render(<Remote />);
   fireEvent.press(screen.getByLabelText('Add an app'));
+  await settle();
   fireEvent.press(screen.getByText('List'));
   expect(screen.queryAllByText('Netflix')).toHaveLength(0); // Already on the remote.
   fireEvent.press(await screen.findByText('Hulu'));
@@ -127,6 +143,7 @@ it('adds from the list, then renames and removes', async () => {
 });
 
 it('types text the TV can accept', async () => {
+  await link();
   render(<Remote />);
   fireEvent.press(screen.getByLabelText('Keyboard'));
   fireEvent.changeText(screen.getByLabelText('Text to type on the TV'), 'it’s café');
@@ -138,4 +155,200 @@ it('types text the TV can accept', async () => {
 it('reads the direction from where the thumb lands', () => {
   expect([directionAt(50, 5, 100), directionAt(95, 50, 100)]).toEqual(['up', 'right']);
   expect([directionAt(50, 95, 100), directionAt(5, 50, 100)]).toEqual(['down', 'left']);
+});
+
+it('approval Cancel leaves approval', async () => {
+  mockTv.approve = 'ignore';
+  mockTv.trusted.length = 0;
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText(/Opens TV options/));
+  act(() => void tvStore.connect('192.168.1.3').catch(() => {}));
+  await screen.findByText(/The TV is asking/);
+  fireEvent.press(screen.getByText('Cancel'));
+  await wait(300);
+  expect(tvStore.get().status).not.toBe('approve');
+});
+it('leaving during approval keeps instructions', async () => {
+  mockTv.approve = 'ignore';
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText(/Opens TV options/));
+  fireEvent.press(screen.getByText('Find my TV'));
+  fireEvent.press((await screen.findAllByText('Connect to this device'))[0]);
+  await screen.findByText(/The TV is asking/);
+  tvStore.pause();
+  await act(async () => {
+    void tvStore.resume();
+  });
+  await wait(600);
+  expect(tvStore.get().status).toBe('approve');
+  expect(screen.queryByText(/The TV is asking/)).toBeTruthy();
+});
+it('leaving while connecting keeps panel', async () => {
+  mockTv.mute = true;
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText(/Opens TV options/));
+  fireEvent.press(screen.getByText('Find my TV'));
+  fireEvent.press((await screen.findAllByText('Connect to this device'))[0]);
+  await wait(300);
+  expect(tvStore.get().status).toBe('connecting');
+  await act(async () => {
+    tvStore.pause();
+  });
+  await act(async () => {
+    void tvStore.resume();
+  });
+  await wait(300);
+  expect(screen.queryByText('Connect your Fire TV')).toBeTruthy();
+});
+it('cancel while saving does not add', async () => {
+  await link();
+  render(<Remote />);
+  onScreen = focus('com.hulu.plus');
+  mockTv.delayMs = 300;
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  await settle();
+  fireEvent.press(screen.getByText('Save app'));
+  fireEvent.press(screen.getByText('Cancel'));
+  await wait(800);
+  expect(names()).not.toContain('Hulu');
+});
+it('saving a renamed app twice keeps its name (unknown)', async () => {
+  await link();
+  render(<Remote />);
+  act(() => tvStore.addApp({ id: 'org.example.game', name: 'Kids' }));
+  onScreen = focus('org.example.game');
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  await settle();
+  fireEvent.press(screen.getByText('Save app'));
+  await wait(400);
+  expect(names()).toContain('Kids');
+  expect(screen.queryByLabelText('Name on the button')).toBeNull();
+});
+it('saving a renamed app twice keeps its name (known)', async () => {
+  await link();
+  render(<Remote />);
+  act(() => tvStore.addApp({ id: 'com.netflix.ninja', name: 'Movies' }));
+  onScreen = focus('com.netflix.ninja');
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  await settle();
+  fireEvent.press(screen.getByText('Save app'));
+  await wait(400);
+  expect(names()).toContain('Movies');
+});
+it('renaming to a used name does not delete the other', async () => {
+  await link();
+  render(<Remote />);
+  fireEvent(screen.getByLabelText('Open YouTube'), 'longPress');
+  fireEvent.changeText(screen.getByLabelText('Name on the button'), 'netflix');
+  fireEvent.press(screen.getByText('Save name'));
+  await wait(50);
+  expect(tvStore.get().remote.apps).toHaveLength(5);
+});
+it('late connect does not close another panel', async () => {
+  await link();
+  render(<Remote />);
+  await act(async () => {
+    tvStore.pause();
+  });
+  mockTv.delayMs = 400;
+  fireEvent.press(screen.getByLabelText(/Opens TV options/));
+  fireEvent.press(screen.getByText('Connect again'));
+  fireEvent.press(screen.getByText('Close'));
+  fireEvent.press(screen.getByLabelText('Keyboard'));
+  fireEvent.changeText(screen.getByLabelText('Text to type on the TV'), 'stranger');
+  await wait(1500);
+  expect(tvStore.get().status).toBe('connected');
+  expect(screen.queryByLabelText('Text to type on the TV')).toBeTruthy();
+});
+it('list says loading before it has loaded', async () => {
+  mockTv.delayMs = 400;
+  await link();
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  await settle();
+  fireEvent.press(screen.getByText('List'));
+  expect(screen.queryByText(/Nothing more to add/)).toBeNull();
+});
+it('hold: slow TV sends no backlog; drop stops', async () => {
+  await link();
+  render(<Remote />);
+  await wait(100);
+  mockTv.delayMs = 600;
+  mockTv.commands.length = 0;
+  const ring = screen.getByTestId('ring', { includeHiddenElements: true });
+  fireEvent(ring, 'pressIn', { nativeEvent: { locationX: 5, locationY: 120 } });
+  await wait(1500);
+  fireEvent(ring, 'pressOut');
+  const n = sent().length;
+  await wait(900);
+  expect(sent().length - n).toBeLessThanOrEqual(1);
+  mockTv.delayMs = 0;
+  fireEvent(ring, 'pressIn', { nativeEvent: { locationX: 5, locationY: 120 } });
+  await wait(100);
+  mockTv.sockets.forEach((x) => x.destroy());
+  mockTv.mute = true;
+  await wait(700);
+  mockTv.mute = false;
+  await wait(300);
+  fireEvent(ring, 'pressOut');
+  await wait(300);
+  const k = sent().length;
+  await wait(500);
+  expect(sent()).toHaveLength(k);
+});
+it('29 apps, then full', async () => {
+  await link();
+  render(<Remote />);
+  act(() => {
+    for (let i = 0; i < 24; i++)
+      tvStore.addApp({ id: `org.x.a${i}`, name: `Very long application ${i}` });
+  });
+  expect(tvStore.get().remote.apps).toHaveLength(29);
+  onScreen = focus('com.hulu.plus');
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  await settle();
+  fireEvent.press(screen.getByText('Save app'));
+  expect(await screen.findByText(/remote is full/)).toBeTruthy();
+  expect(tvStore.get().remote.apps).toHaveLength(29);
+});
+it('forgetting while recording leaves recording', async () => {
+  await link();
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  fireEvent.press(screen.getByLabelText(/Opens TV options/));
+  fireEvent.press(screen.getByText('Forget this TV'));
+  fireEvent.press(screen.getByText('Close'));
+  expect(screen.queryByText('Save app')).toBeNull();
+});
+it('double tap on Add app does not save', async () => {
+  await link();
+  render(<Remote />);
+  onScreen = focus('com.hulu.plus');
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  fireEvent.press(screen.getByLabelText('Save the app that is on the TV')); // what sits under the finger
+  await wait(300);
+  expect(names()).not.toContain('Hulu');
+});
+it('double tap on Cancel opens nothing', async () => {
+  await link();
+  render(<Remote />);
+  mockTv.commands.length = 0;
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  await settle();
+  fireEvent.press(screen.getByLabelText('Cancel'));
+  fireEvent.press(screen.getByLabelText('Open HBO Max'));
+  await wait(200);
+  expect(sent()).toEqual([]);
+});
+it('VoiceOver works after a drag-off', async () => {
+  await link();
+  render(<Remote />);
+  mockTv.commands.length = 0;
+  const h = screen.getByLabelText('Home');
+  fireEvent(h, 'pressIn');
+  fireEvent(h, 'pressOut');
+  await wait(350);
+  fireEvent.press(h);
+  await wait(200);
+  expect(sent()).toHaveLength(2);
 });

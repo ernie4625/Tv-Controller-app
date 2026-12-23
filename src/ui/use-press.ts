@@ -10,7 +10,8 @@ const REPEAT_MS = 140;
  */
 export function usePress(fire: () => Promise<unknown>, repeat = false) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const touched = useRef(false);
+  const lifted = useRef(0);
+  const down = useRef(false);
   const stop = () => clearTimeout(timer.current);
   useEffect(() => stop, []);
 
@@ -21,7 +22,7 @@ export function usePress(fire: () => Promise<unknown>, repeat = false) {
 
   return {
     onPressIn() {
-      touched.current = true;
+      down.current = true;
       stop();
       let busy = true;
       const send = () => {
@@ -40,11 +41,14 @@ export function usePress(fire: () => Promise<unknown>, repeat = false) {
       };
       timer.current = setTimeout(again, HOLD_MS);
     },
-    onPressOut: stop,
+    onPressOut() {
+      stop();
+      down.current = false;
+      lifted.current = Date.now();
+    },
     /** VoiceOver activates a button without touching it, so only this one arrives. */
     onPress() {
-      if (!touched.current) press().catch(() => {});
-      touched.current = false;
+      if (!down.current && Date.now() - lifted.current > 300) press().catch(() => {});
     },
   };
 }
