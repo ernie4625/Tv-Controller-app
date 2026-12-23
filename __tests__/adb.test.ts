@@ -161,9 +161,20 @@ describe('connection', () => {
     let c = await connect();
     await expect(c.shell('big')).rejects.toMatchObject({ reason: 'unsupported' });
     tv.flood = 5000;
-    c = await connect();
-    await expect(c.shell('x')).rejects.toMatchObject({ reason: 'unsupported' });
-    expect(c.isOpen).toBe(false);
+    for (const kind of [CMD.WRTE, CMD.OKAY, 0x12345678]) {
+      tv.floodWith = kind;
+      c = await connect();
+      await expect(c.shell('x')).rejects.toMatchObject({ reason: 'unsupported' });
+      expect(c.isOpen).toBe(false);
+    }
+  });
+
+  it('stays connected through a long session', async () => {
+    tv = await startFakeTv();
+    const c = await connect();
+    for (let i = 0; i < 300; i++) await c.shell('x');
+    expect(c.isOpen).toBe(true);
+    c.close();
   });
 
   it('drops a link that goes silent', async () => {

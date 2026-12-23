@@ -47,7 +47,7 @@ export const phone: Phone = {
 
   async wifiAddress() {
     try {
-      // iOS reads this from the Wi-Fi interface only, so cellular and VPN never count.
+      // iOS reads this from Wi-Fi or a wired adapter, never from cellular or a VPN.
       const ip = await Network.getIpAddressAsync();
       return isHomeAddress(ip) ? ip : null;
     } catch {
@@ -70,6 +70,7 @@ export const phone: Phone = {
       return tv &&
         typeof tv.ip === 'string' &&
         typeof tv.serial === 'string' &&
+        typeof tv.network === 'string' &&
         Array.isArray(tv.apps)
         ? tv
         : null;

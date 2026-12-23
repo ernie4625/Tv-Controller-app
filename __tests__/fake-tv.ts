@@ -38,6 +38,7 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
     skipAuth: false,
     /** Answers every command with this many empty packets. */
     flood: 0,
+    floodWith: CMD.WRTE as number,
     prompts: 0,
     delayMs: 0,
     sockets: new Set<Socket>(),
@@ -52,6 +53,7 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
       }),
   };
   const server = createServer((socket) => {
+    socket.setNoDelay(true);
     tv.sockets.add(socket);
     socket.on('close', () => tv.sockets.delete(socket));
     socket.on('error', () => {});
@@ -107,7 +109,7 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
           const id = ++remote;
           setTimeout(() => {
             send(CMD.OKAY, id, p.arg0);
-            for (let i = 0; i < tv.flood; i++) send(CMD.WRTE, id, p.arg0);
+            for (let i = 0; i < tv.flood; i++) send(tv.floodWith, id, p.arg0);
             const out = Buffer.from(run(cmd), 'latin1');
             for (let i = 0; i < out.length; i += 4096) {
               send(CMD.WRTE, id, p.arg0, out.subarray(i, i + 4096));
@@ -138,6 +140,7 @@ export const nodeSocketTo =
         reject(e);
       });
       s.on('connect', () => {
+        s.setNoDelay(true); // As the iPhone socket does.
         clearTimeout(timer);
         resolve({
           write: (b) => void s.write(b),

@@ -198,7 +198,10 @@ export class AdbClient {
   private receive(bytes: Uint8Array) {
     if (this.closed) return;
     try {
-      for (const p of this.reader.push(bytes)) this.handle(p);
+      for (const p of this.reader.push(bytes)) {
+        if (this.closed) return;
+        this.handle(p);
+      }
     } catch {
       this.shutdown(new AdbError('unsupported', 'unreadable reply'));
     }
@@ -213,14 +216,12 @@ export class AdbClient {
     const stream = this.streams.get(p.arg1);
     switch (p.command) {
       case CMD.OKAY:
-        if (stream) stream.remoteId = p.arg0;
+        if (stream && stream.remoteId === 0 && p.arg0 !== 0) stream.remoteId = p.arg0;
+        else this.stray();
         break;
       case CMD.WRTE:
         if (!stream) {
-          if (++this.strays > MAX_STRAYS) {
-            this.shutdown(new AdbError('unsupported', 'too many unexpected replies'));
-            break;
-          }
+          this.stray();
           this.send(CMD.CLSE, 0, p.arg0);
           break;
         }
@@ -233,14 +234,26 @@ export class AdbClient {
         this.send(CMD.OKAY, p.arg1, p.arg0);
         break;
       case CMD.CLSE:
-        if (!stream) break;
+        if (!stream) {
+          this.stray();
+          break;
+        }
         if (stream.remoteId === 0) {
           stream.finish(new AdbError('unsupported', 'TV refused the command'));
         } else {
           this.send(CMD.CLSE, p.arg1, p.arg0);
+          this.strays = 0;
           stream.finish();
         }
         break;
+      default:
+        this.shutdown(new AdbError('unsupported', 'unexpected message'));
+    }
+  }
+
+  private stray() {
+    if (++this.strays > MAX_STRAYS) {
+      this.shutdown(new AdbError('unsupported', 'too many unexpected replies'));
     }
   }
 

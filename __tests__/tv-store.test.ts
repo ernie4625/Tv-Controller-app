@@ -24,10 +24,15 @@ let saved: SavedTv | null;
 let tvName: string;
 let serial: string;
 let wifi: string | null;
+let tvDown: boolean;
+let opens: number;
 
 const makeStore = (retryMs: number[] = []) => {
   const phone: Phone = {
-    open: nodeSocketTo(() => tv.port),
+    open: (...a) => {
+      opens++;
+      return nodeSocketTo(() => (tvDown ? 1 : tv.port))(...a);
+    },
     wifiAddress: async () => wifi,
     key: async () => key,
     load: async () => saved,
@@ -49,6 +54,8 @@ beforeEach(async () => {
   tvName = 'Living Room\n';
   serial = 'CUBE1';
   wifi = '192.168.1.20';
+  tvDown = false;
+  opens = 0;
   tv = await startFakeTv((c) => {
     if (c.startsWith('settings')) return Buffer.from(tvName).toString('latin1');
     if (c.startsWith('getprop')) return `${serial}\n`;
@@ -128,6 +135,46 @@ it('reconnects by itself when the link drops with the app open', async () => {
   expect(tv.prompts).toBe(1);
 });
 
+it('keeps trying when a button is pressed during an outage', async () => {
+  store = makeStore([20, 40, 80, 160]);
+  await store.connect(IP);
+  tvDown = true;
+  tv.dropAll();
+  await until(() => store.get().status === 'error');
+  await expect(store.press('up')).rejects.toThrow("Can't reach the TV");
+  tvDown = false;
+  await until(() => store.get().status === 'connected');
+});
+
+it('keeps trying when Wi-Fi is late as the app returns', async () => {
+  store = makeStore([20, 40, 80]);
+  await store.connect(IP);
+  store.pause();
+  wifi = null;
+  await store.resume();
+  expect(store.get().error).toMatch('home Wi-Fi');
+  wifi = '192.168.1.20';
+  await until(() => store.get().status === 'connected');
+});
+
+it('gives up after a few tries, and never retries what needs the user', async () => {
+  store = makeStore([5, 5]);
+  await store.connect(IP);
+  store.pause();
+  tvDown = true;
+  opens = 0;
+  await store.resume();
+  await new Promise((r) => setTimeout(r, 80));
+  expect(opens).toBe(3);
+  tvDown = false;
+  serial = 'OTHER';
+  opens = 0;
+  await store.resume();
+  await new Promise((r) => setTimeout(r, 40));
+  expect(opens).toBe(1);
+  expect(store.get().error).toMatch('different device');
+});
+
 it('stops trying to reconnect once the app is closed', async () => {
   store = makeStore([30]);
   await store.connect(IP);
@@ -148,6 +195,43 @@ it('finishes pairing when the phone was locked during the prompt', async () => {
   await store.resume();
   await first;
   expect(store.get()).toMatchObject({ status: 'connected', tv: { ip: IP } });
+});
+
+it('checks identity when a pairing resumes, and only resumes it on the same Wi-Fi', async () => {
+  await store.connect(IP);
+  const interrupt = async () => {
+    tv.trusted.length = 0;
+    tv.approve = 'ignore';
+    void store.connect(IP);
+    await until(() => store.get().status === 'approve');
+    store.pause();
+    tv.approve = true;
+    tv.commands.length = 0;
+  };
+  await interrupt();
+  serial = 'OTHER';
+  await store.resume();
+  expect(store.get().error).toMatch('different device');
+  expect(inputs()).toEqual([]);
+  expect(saved?.serial).toBe('CUBE1');
+
+  await interrupt();
+  wifi = '10.0.0.5';
+  opens = 0;
+  await store.resume();
+  expect(opens).toBe(0);
+  expect(store.get().error).toMatch('home Wi-Fi');
+});
+
+it('does not reconnect by itself from another network', async () => {
+  await store.connect(IP);
+  store.pause();
+  wifi = '10.9.9.9';
+  opens = 0;
+  await store.resume();
+  expect(opens).toBe(0);
+  await expect(store.press('up')).rejects.toThrow('home Wi-Fi');
+  expect(opens).toBe(0);
 });
 
 it('recovers a dropped link on the next press', async () => {
