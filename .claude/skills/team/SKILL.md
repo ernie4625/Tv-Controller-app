@@ -27,6 +27,8 @@ The person you are working for is the Product Owner. You are the lead: you assig
 Developers: app-developer for screens and features, device-engineer for hardware and network.
 The three checks: qa-tester, code-reviewer, security-engineer.
 
+Before a new product, or when choosing what to build next: product-strategist for the market, sales-growth for buyers and price, brand-designer for name and identity.
+
 ## Flow
 
 1. Requirements. Skip if `CLAUDE.md` or the owner already settled them.
