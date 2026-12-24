@@ -16,6 +16,9 @@ function youtube(u: URL): string | null {
   if (first === 'playlist')
     return /^[\w-]{2,64}$/.test(list) ? `${YOUTUBE}/playlist?list=${list}` : null;
   if (/^@[\w.-]{2,40}$/.test(first)) return `${YOUTUBE}/${first}`;
+  if (/^(c|user)$/.test(first) && /^[\w.-]{2,60}$/.test(second)) {
+    return `${YOUTUBE}/${first}/${second}`;
+  }
   return first === 'channel' && /^[\w-]{10,40}$/.test(second)
     ? `${YOUTUBE}/channel/${second}`
     : null;
@@ -45,7 +48,7 @@ const SITES: [RegExp, string, (u: URL) => string | null][] = [
 
 /** Finds a show's link in whatever the phone shared, or returns null. */
 export function findShow(shared: string): Show | null {
-  const link = shared.match(/https?:\/\/[^\s"'<>]+/i)?.[0];
+  const link = shared.match(/https?:\/\/[^\s"'<>]+/i)?.[0].replace(/[.,!?)]+$/, '');
   if (!link) return null;
   let u: URL;
   try {

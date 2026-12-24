@@ -11,6 +11,7 @@ it.each([
   ['https://youtu.be/HGg77PwGJbY?si=abc', 'https://www.youtube.com/watch?v=HGg77PwGJbY'],
   ['https://m.youtube.com/watch?v=HGg77PwGJbY&t=3', 'https://www.youtube.com/watch?v=HGg77PwGJbY'],
   ['https://youtube.com/@SomeChannel?si=x', 'https://www.youtube.com/@SomeChannel'],
+  ['Watch this: https://www.youtube.com/c/SomeName.', 'https://www.youtube.com/c/SomeName'],
   ['https://youtube.com/playlist?list=PL_123-x', 'https://www.youtube.com/playlist?list=PL_123-x'],
   [
     `https://watch.amazon.com/detail?gti=${GTI}&ref=x`,

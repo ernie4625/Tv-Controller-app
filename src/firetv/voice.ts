@@ -26,9 +26,13 @@ const MAX_TIMES = 20;
 const MAX_MINUTES = 240;
 
 const KEYS: [RegExp, RemoteKey, number?][] = [
-  [/^(volume up|turn (it|the volume|volume) up|turn up( the)? volume|louder)$/, 'volumeUp', 2],
   [
-    /^(volume down|turn (it|the volume|volume) down|turn down( the)? volume|quieter|softer)$/,
+    /^(volume up|turn (it|the volume|volume) up|turn up( the volume| volume)?|louder)$/,
+    'volumeUp',
+    2,
+  ],
+  [
+    /^(volume down|turn (it|the volume|volume) down|turn down( the volume| volume)?|quieter|softer)$/,
     'volumeDown',
     2,
   ],
@@ -89,6 +93,8 @@ const bare = (name: string) => name.trim().replace(/^(the|my) (?=\S)/i, '');
 function findApp(said: string, apps: readonly TvApp[]): TvApp | undefined {
   const want = squash(bare(said).replace(/ app$/, ''));
   if (want.length < 2) return undefined;
+  // What HBO Max was called for a while.
+  if (want === 'max') return findApp('hbo max', apps);
   const names = (a: TvApp) =>
     [a.name, bare(a.name), knownName(a.id) ?? ''].map(squash).filter(Boolean);
   return (
@@ -108,9 +114,19 @@ const tidy = (sentence: string) =>
     .replace(/[^a-z0-9+]+/g, ' ')
     .trim()
     .replace(/^((hey|ok|okay|please|can you|could you|would you|alexa|couchpilot) )+/, '')
-    .replace(/ (please|now|for me)$/, '')
+    .replace(/ (please|now|for me|a little|a little bit|a bit)$/, '')
+    // "Turn the TV off in 30 minutes" and "turn off the TV in 30 minutes" are both "turn off in...".
+    .replace(
+      /^(turn|shut|power) (?:the |my )?(?:tv|television|fire tv) (on|off|up|down)\b/,
+      '$1 $2',
+    )
+    .replace(
+      /^(turn|shut|power) (on|off|up|down) (?:the |my )?(?:tv|television|fire tv)\b/,
+      '$1 $2',
+    )
+    .replace(/^put (?:it|(?:the |my )?(?:tv|television|fire tv)) to sleep\b/, 'sleep')
     .replace(/ (on )?(the |my )?(tv|television|fire tv)$/, '')
-    .replace(/^turn the tv /, 'turn ');
+    .replace(/^put (?!on )(.+?)(?: on)?$/, 'open $1');
 
 /**
  * Whether a command may run after a pause, without a tap. Someone may only be drawing breath
@@ -133,7 +149,12 @@ export function runsByItself(sentence: string, apps: readonly TvApp[]): boolean 
       // Whole words only: "open HBO" is HBO Max, but "open you" may not be YouTube.
       const name = bare(command.app.name).toLowerCase();
       const short = bare(said);
-      return squash(name) === squash(short) || name.startsWith(`${short} `) || name === `${short}+`;
+      return (
+        squash(name) === squash(short) ||
+        name.startsWith(`${short} `) ||
+        name.endsWith(` ${short}`) ||
+        name === `${short}+`
+      );
     }
     case 'settings':
       return OPENER.test(text);
@@ -151,10 +172,10 @@ export function understand(sentence: string, apps: readonly TvApp[]): Command | 
   if (typed) return { do: 'type', text: typed[1].replace(/[.!?]$/, '') };
 
   const text = tidy(sentence);
-  if (/^(cancel|stop|turn off)( the)?( sleep)? timer$/.test(text))
+  if (/^((cancel|stop|turn off)( the)?( sleep)? timer|turn the( sleep)? timer off)$/.test(text))
     return { do: 'sleep', minutes: null };
   const timed = text.match(
-    /^(?:go to sleep|sleep|turn (?:it )?off|shut (?:it )?off|(?:set )?(?:a |the )?sleep timer(?: for)?)(?: in| for| after)? (.+)$/,
+    /^(?:go to sleep|sleep|turn (?:it )?off|shut (?:it )?off|(?:set |start )?(?:a |the )?(?:sleep )?timer(?: for)?)(?: in| for| after)? (.+)$/,
   );
   if (timed) {
     const minutes = minutesIn(timed[1]);

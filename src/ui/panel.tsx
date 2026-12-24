@@ -87,7 +87,11 @@ export function Btn(p: {
       ]}
     >
       <Text style={[styles.btnText, brass && { color: COLOR.onBrass }]}>{p.title}</Text>
-      {p.detail && <Text style={styles.detail}>{p.detail}</Text>}
+      {p.detail && (
+        <Text numberOfLines={1} style={styles.detail}>
+          {p.detail}
+        </Text>
+      )}
     </Pressable>
   );
 }

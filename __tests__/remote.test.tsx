@@ -376,6 +376,8 @@ it('obeys a spoken command after a pause, but waits for a button when typed', as
   fireEvent.press(screen.getByLabelText('Talk or type'));
   fireEvent.changeText(field(), 'Volume');
   fireEvent.changeText(field(), 'Volume up three');
+  // iPhones may add the full stop only once you're done.
+  fireEvent.changeText(field(), 'Volume up three.');
   expect(sent()).toEqual([]);
   await waitFor(() => expect(sent()).toHaveLength(3), { timeout: 3000 });
   expect(sent()).toEqual(Array(3).fill('input keyevent 24'));

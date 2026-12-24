@@ -44,6 +44,15 @@ export const plain = (text: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
+/**
+ * A key was tapped: one letter more or less at the end. Dictation also makes tiny changes, but to
+ * punctuation, digits or a whole word ("Pause" to "Pause.").
+ */
+function oneLetterApart(before: string, after: string): boolean {
+  const [a, b] = [before, after].map((t) => t.toLowerCase().replace(/[^a-z]/g, ''));
+  return Math.abs(a.length - b.length) === 1 && (a.startsWith(b) || b.startsWith(a));
+}
+
 /** Speech arrives in words, typing in letters. Pausing this long after speaking is enough to go. */
 const SPOKEN_PAUSE_MS = 1300;
 
@@ -75,7 +84,7 @@ export function TalkPanel(p: { onCommand: (command: Command) => void; onClose: (
 
   const change = (next: string) => {
     if (next === '') setTypedByHand(false);
-    else if (Math.abs(next.length - text.length) === 1) setTypedByHand(true);
+    else if (oneLetterApart(text, next)) setTypedByHand(true);
     setText(next);
     setLost(false);
   };
