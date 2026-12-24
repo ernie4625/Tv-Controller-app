@@ -6,18 +6,27 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { knownName, type TvApp } from '@/firetv/apps';
 import { explain } from '@/firetv/errors';
 import type { RemoteKey } from '@/firetv/keys';
+import { SETTINGS } from '@/firetv/settings';
 import { tvStore, useTv, type TvState } from '@/store';
 
 import { AppGrid, RECORD_HELP, RecordBar } from './apps';
 import { Body } from './body';
 import { Key, Legend, type IconName } from './key';
 import { Sheet } from './panel';
-import { AppPanel, ListPanel, TvPanel, TypePanel } from './panels';
+import {
+  AppPanel,
+  ListPanel,
+  SettingsPanel,
+  SleepPanel,
+  TvPanel,
+  TypePanel,
+  clock,
+} from './panels';
 import { Ring } from './ring';
 import { Rocker } from './rocker';
 import { COLOR, FINISHES, gradient, RED_CAP, useMetrics } from './theme';
 
-type Open = null | 'tv' | 'type' | 'list' | { app: TvApp };
+type Open = null | 'tv' | 'type' | 'list' | 'sleep' | 'settings' | { app: TvApp };
 /** Longer than a double tap. */
 const SETTLE_MS = 500;
 /** What fits in the little display; the TV panel shows the rest. */
@@ -41,6 +50,8 @@ const NAMES: Partial<Record<RemoteKey, string>> = {
   volumeDown: 'Volume down',
   mute: 'Mute',
   power: 'Power',
+  sleep: 'Sleep',
+  wake: 'Waking the TV',
 };
 
 /** Around the ring: left and top edges in design units. */
@@ -48,9 +59,14 @@ const CLUSTER: { k: RemoteKey; icon: IconName; at: [number, number]; wide?: bool
   { k: 'back', icon: 'arrow-u-left-top', at: [3, 192] },
   { k: 'home', icon: 'home-outline', at: [136, 259] },
   { k: 'menu', icon: 'menu', at: [269, 192] },
-  { k: 'rewind', icon: 'rewind', at: [14, 293], wide: true },
+  { k: 'rewind', icon: 'rewind', at: [14, 272], wide: true },
   { k: 'playPause', icon: 'play-pause', at: [122, 339], wide: true },
-  { k: 'fastForward', icon: 'fast-forward', at: [230, 293], wide: true },
+  { k: 'fastForward', icon: 'fast-forward', at: [230, 272], wide: true },
+];
+
+const PANEL_KEYS: { panel: 'sleep' | 'settings'; label: string; icon: IconName; left: number }[] = [
+  { panel: 'sleep', label: 'Sleep', icon: 'power-sleep', left: 14 },
+  { panel: 'settings', label: 'Settings', icon: 'cog-outline', left: 230 },
 ];
 
 export function Remote() {
@@ -211,6 +227,24 @@ export function Remote() {
                 }}
               />
             ))}
+            {PANEL_KEYS.map(({ panel, label, icon, left }) => (
+              <Key
+                key={panel}
+                {...key}
+                label={label}
+                icon={icon}
+                onLift
+                fire={async () => setOpen(s.tv ? panel : 'tv')}
+                radius={u(27)}
+                style={{
+                  position: 'absolute',
+                  left: u(left),
+                  top: u(339),
+                  width: u(88),
+                  height: u(54),
+                }}
+              />
+            ))}
           </View>
 
           <View style={[styles.row, styles.apart]}>
@@ -267,6 +301,20 @@ export function Remote() {
         <Sheet onClose={close}>
           {open === 'type' && <TypePanel onClose={close} />}
           {open === 'list' && <ListPanel onPick={(app) => void add(app)} onClose={close} />}
+          {open === 'sleep' && (
+            <SleepPanel onKey={(k) => void press(k).catch(() => {})} onClose={close} />
+          )}
+          {open === 'settings' && (
+            <SettingsPanel
+              onPick={(page) => {
+                close();
+                act(`Opening ${SETTINGS[page].label}`, () => tvStore.openSettings(page)).catch(
+                  () => {},
+                );
+              }}
+              onClose={close}
+            />
+          )}
           {open === 'tv' && <TvPanel onClose={close} />}
           {typeof open === 'object' && (
             <AppPanel key={open.app.id} app={open.app} onAdded={setAdded} onClose={close} />
@@ -280,7 +328,10 @@ export function Remote() {
 function status(s: TvState): { text: string; dot: string } {
   switch (s.status) {
     case 'connected':
-      return { text: 'Connected', dot: COLOR.good };
+      return {
+        text: s.sleepAt === null ? 'Connected' : `Sleeps at ${clock(s.sleepAt)}`,
+        dot: COLOR.good,
+      };
     case 'preparing':
     case 'connecting':
       return { text: 'Connecting…', dot: COLOR.wait };

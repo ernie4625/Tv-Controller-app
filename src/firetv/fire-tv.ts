@@ -3,6 +3,7 @@ import { buildAppList, idsFor, isPackageName, parseCurrentApp, type TvApp } from
 import { utf8 } from './bytes';
 import { CommandError } from './errors';
 import { KEY_CODES, type RemoteKey } from './keys';
+import { MAIN_SETTINGS, SETTINGS, type SettingsPage } from './settings';
 
 /** Past this many waiting presses the TV is behind, and playing them all back later would surprise. */
 const MAX_WAITING_KEYS = 8;
@@ -90,6 +91,17 @@ export class FireTv {
       throw new CommandError(
         `${app.name} didn't open. Hold its button to remove it, or add it again.`,
       );
+    });
+  }
+
+  /** Opens a settings page, or the main one when this Fire TV doesn't have it. */
+  async openSettings(page: SettingsPage): Promise<void> {
+    await this.enqueue(async () => {
+      for (const target of [SETTINGS[page].open, ...MAIN_SETTINGS]) {
+        const output = await this.client.shell(`am start ${target} 2>&1`, 15000);
+        if (!/error|exception|unable to resolve/i.test(output)) return;
+      }
+      throw new CommandError("Settings didn't open. Press Home, then go to Settings on the TV.");
     });
   }
 

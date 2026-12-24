@@ -41,8 +41,8 @@ const buttons = createTvStore({
   saveRemote: async (setup) => localStorage.setItem(SAVED, JSON.stringify(setup)),
 });
 
-type Pretend = Pick<TvState, 'tv' | 'status' | 'searching' | 'found'>;
-let pretend: Pretend = { tv: TV, status: 'connected', searching: false, found: [] };
+type Pretend = Pick<TvState, 'tv' | 'status' | 'searching' | 'found' | 'sleepAt'>;
+let pretend: Pretend = { tv: TV, status: 'connected', searching: false, found: [], sleepAt: null };
 let view: TvState = { ...buttons.get(), ...pretend };
 const listeners = new Set<() => void>();
 const refresh = () => {
@@ -85,7 +85,7 @@ export const tvStore: TvStore = {
   },
   forget() {
     attempt++;
-    set({ tv: null, status: 'off', found: [] });
+    set({ tv: null, status: 'off', found: [], sleepAt: null });
   },
   async search() {
     set({ searching: true, found: [] });
@@ -93,7 +93,15 @@ export const tvStore: TvStore = {
     set({ searching: false, found: [TV.ip] });
     return pretend.found;
   },
-  press: answer,
+  async press(key) {
+    if (key === 'power' || key === 'sleep') set({ sleepAt: null });
+    await answer();
+  },
+  openSettings: answer,
+  async setSleep(minutes) {
+    await answer();
+    set({ sleepAt: minutes === null ? null : Date.now() + minutes * 60000 });
+  },
   typeText: answer,
   launch: answer,
   async currentApp() {

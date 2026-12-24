@@ -9,6 +9,8 @@ export const METHODS = [
   'press',
   'typeText',
   'launch',
+  'openSettings',
+  'setSleep',
   'currentApp',
   'refreshApps',
   'addApp',

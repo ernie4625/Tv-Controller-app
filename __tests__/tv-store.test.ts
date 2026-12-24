@@ -28,6 +28,8 @@ let serial: string;
 let wifi: string | null;
 let tvDown: boolean;
 let opens: number;
+/** Settings pages this TV doesn't have. */
+let missing: RegExp;
 
 const makeStore = (retryMs: number[] = []) => {
   const phone: Phone = {
@@ -64,8 +66,12 @@ beforeEach(async () => {
   wifi = '192.168.1.20';
   tvDown = false;
   opens = 0;
+  missing = /^$/;
   tv = await startFakeTv((c) => {
     if (c.startsWith('settings')) return Buffer.from(tvName).toString('latin1');
+    if (c.startsWith('am start')) {
+      return missing.test(c) ? 'Error: Activity not started, unable to resolve Intent' : 'Starting';
+    }
     if (c.startsWith('dumpsys window')) return screen;
     if (c.startsWith('getprop')) return `${serial}\n`;
     if (c === 'pm list packages') return PACKAGES;
@@ -450,4 +456,54 @@ it('adds, corrects, moves and removes app buttons, and keeps them', async () => 
   store = makeStore();
   await store.resume();
   expect(names()).toEqual(['Netflix', 'Prime Video', 'YouTube', 'Game', 'paramount+']);
+});
+
+describe('settings and sleep', () => {
+  const opened = () => tv.commands.filter((c) => c.startsWith('am start'));
+  beforeEach(async () => {
+    await store.connect(IP);
+  });
+
+  it('opens a settings page', async () => {
+    await store.openSettings('sound');
+    expect(opened()).toEqual(['am start -a android.settings.SOUND_SETTINGS 2>&1']);
+  });
+
+  it('falls back to the main page, then says how to get there', async () => {
+    missing = /SOUND/;
+    await store.openSettings('sound');
+    expect(opened()).toHaveLength(2);
+    missing = /start/;
+    await expect(store.openSettings('main')).rejects.toThrow("Settings didn't open");
+  });
+
+  it('puts the TV to sleep when the timer ends', async () => {
+    await store.setSleep(0.003);
+    expect(store.get().sleepAt).toBeGreaterThan(Date.now());
+    expect(inputs()).toEqual([]);
+    await until(() => store.get().sleepAt === null);
+    expect(inputs()).toEqual(['input keyevent 223']);
+  });
+
+  it('reconnects first if the link was dropped', async () => {
+    await store.setSleep(0.003);
+    store.pause();
+    await until(() => store.get().sleepAt === null);
+    expect(inputs()).toEqual(['input keyevent 223']);
+  });
+
+  it('a new time replaces the old one, and switching the TV off by hand ends it', async () => {
+    await store.setSleep(0.002);
+    await store.setSleep(60);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(inputs()).toEqual([]);
+    await store.press('power');
+    expect(store.get().sleepAt).toBeNull();
+    await store.setSleep(0.002);
+    await store.setSleep(null);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(inputs()).toEqual(['input keyevent 26']);
+    store.forget();
+    await expect(store.setSleep(15)).rejects.toThrow('Connect your Fire TV first.');
+  });
 });

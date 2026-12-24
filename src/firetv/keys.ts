@@ -15,6 +15,9 @@ export const KEY_CODES = {
   volumeDown: 25,
   mute: 164,
   power: 26,
+  // Unlike Power, these two never do the opposite.
+  sleep: 223,
+  wake: 224,
   enter: 66,
   backspace: 67,
 } as const;

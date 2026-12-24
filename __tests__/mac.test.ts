@@ -183,6 +183,20 @@ it('says nothing went wrong when the phone is put away mid-press', async () => {
   expect(p.get()).toMatchObject({ status: 'connected', error: null });
 });
 
+it('shares the sleep timer, and refuses odd ones', async () => {
+  const [his, hers] = [phone(), phone()];
+  await Promise.all([his.resume(), hers.resume()]);
+  await his.connect(IP);
+  await his.setSleep(30);
+  await until(() => hers.get().sleepAt !== null);
+  his.pause();
+  await hers.setSleep(null);
+  await until(() => hers.get().sleepAt === null);
+  await hers.openSettings('main');
+  expect(tv.commands).toContain('am start -a android.settings.SETTINGS 2>&1');
+  await expect(hers.setSleep(0)).rejects.toThrow();
+});
+
 it('comes back by itself after the Mac restarts', async () => {
   const p = phone();
   await p.resume();

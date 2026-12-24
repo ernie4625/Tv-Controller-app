@@ -9,6 +9,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { isPackageName } from '../src/firetv/apps';
 import { CommandError, explain } from '../src/firetv/errors';
 import { KEY_CODES } from '../src/firetv/keys';
+import { SETTINGS } from '../src/firetv/settings';
 import type { TvStore } from '../src/store/tv';
 import {
   LATE_MS,
@@ -57,6 +58,8 @@ const ARGS: Record<Method, ((v: unknown) => boolean)[]> = {
   press: [(v) => typeof v === 'string' && Object.hasOwn(KEY_CODES, v)],
   typeText: [(v) => text(v, 500)],
   launch: [app],
+  openSettings: [(v) => typeof v === 'string' && Object.hasOwn(SETTINGS, v)],
+  setSleep: [(v) => v === null || (Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 240)],
   currentApp: none,
   refreshApps: none,
   addApp: [app],
@@ -150,7 +153,10 @@ export function createRemoteServer({
   const answer = async (page: WebSocket, r: Ask) => {
     lastUse = Date.now();
     try {
-      if (['press', 'launch', 'typeText'].includes(r.method) && Date.now() - r.at > LATE_MS) {
+      if (
+        ['press', 'launch', 'typeText', 'openSettings'].includes(r.method) &&
+        Date.now() - r.at > LATE_MS
+      ) {
         throw new CommandError('That took too long to reach your Mac, so it was skipped.');
       }
       const run = store[r.method] as (...a: unknown[]) => unknown;

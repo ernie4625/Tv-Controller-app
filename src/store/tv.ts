@@ -3,6 +3,7 @@ import { AdbError, CommandError, explain as explainFor, type Host } from '@/fire
 import { FireTv } from '@/firetv/fire-tv';
 import type { RemoteKey } from '@/firetv/keys';
 import { findTvs, isHomeAddress } from '@/firetv/scan';
+import type { SettingsPage } from '@/firetv/settings';
 import type { ByteSocket } from '@/firetv/socket';
 
 import type { Phone } from './phone';
@@ -18,6 +19,11 @@ export type SavedTv = {
 
 /** How the user arranged their remote. Kept when the TV is forgotten or replaced. */
 export type RemoteSetup = { apps: readonly TvApp[]; finish: string };
+
+/** Waits before trying again to put the TV to sleep. */
+const SLEEP_RETRY_MS = [5000, 30000];
+/** A timer this late, because the computer was asleep, could switch off tomorrow's show. */
+const SLEEP_TOO_LATE_MS = 10 * 60 * 1000;
 
 const MAX_APPS = 29;
 const MAX_NAME = 24;
@@ -40,6 +46,8 @@ export type TvState = {
   log: readonly string[];
   searching: boolean;
   found: readonly string[];
+  /** When the sleep timer goes off, or null when it isn't set. */
+  sleepAt: number | null;
 };
 
 const INITIAL: TvState = {
@@ -51,6 +59,7 @@ const INITIAL: TvState = {
   log: [],
   searching: false,
   found: [],
+  sleepAt: null,
 };
 
 /** Waits before each automatic reconnect after the link drops with the app open. */
@@ -96,6 +105,7 @@ export function createTvStore(
   /** The user is waiting for the attempt in progress. */
   let awaited = false;
   let search: { aborted: boolean } | null = null;
+  let sleepTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
 
   const set = (patch: Partial<TvState>) => {
@@ -247,6 +257,32 @@ export function createTvStore(
     }
   };
 
+  const setSleep = (minutes: number | null) => {
+    clearTimeout(sleepTimer);
+    if (minutes === null) {
+      if (state.sleepAt !== null) set({ sleepAt: null });
+      return;
+    }
+    const at = Date.now() + minutes * 60000;
+    set({ sleepAt: at });
+    const goToSleep = (attempts: number) => {
+      if (Date.now() - at > SLEEP_TOO_LATE_MS) {
+        set({ sleepAt: null });
+        return;
+      }
+      run((tv) => tv.press('sleep')).then(
+        () => state.sleepAt === at && set({ sleepAt: null }),
+        () => {
+          if (state.sleepAt !== at) return;
+          const wait = SLEEP_RETRY_MS[attempts];
+          if (wait === undefined) set({ sleepAt: null });
+          else sleepTimer = setTimeout(() => goToSleep(attempts + 1), wait);
+        },
+      );
+    };
+    sleepTimer = setTimeout(() => goToSleep(0), minutes * 60000);
+  };
+
   return {
     get: () => state,
 
@@ -300,7 +336,9 @@ export function createTvStore(
 
     connect(ip: string) {
       tries = 0;
-      return connect(ip, state.tv?.ip === ip.trim() ? 'again' : 'new');
+      const same = state.tv?.ip === ip.trim();
+      if (!same) setSleep(null);
+      return connect(ip, same ? 'again' : 'new');
     },
 
     /** Gives up on the current attempt for good, even if the TV approves it later. */
@@ -310,6 +348,7 @@ export function createTvStore(
     },
 
     forget() {
+      setSleep(null);
       drop();
       remember(null);
       set({ status: 'off', error: null, log: [] });
@@ -333,7 +372,17 @@ export function createTvStore(
       return state.found;
     },
 
-    press: (key: RemoteKey) => run((tv) => tv.press(key)),
+    press(key: RemoteKey) {
+      // The TV is being switched by hand, so a timer left running would only surprise.
+      if (key === 'power' || key === 'sleep') setSleep(null);
+      return run((tv) => tv.press(key));
+    },
+    openSettings: (page: SettingsPage) => run((tv) => tv.openSettings(page)),
+    /** Puts the TV to sleep after this many minutes. Null turns the timer off. */
+    async setSleep(minutes: number | null) {
+      if (minutes !== null && !state.tv) throw new CommandError('Connect your Fire TV first.');
+      setSleep(minutes);
+    },
     typeText: (text: string) => run((tv) => tv.typeText(text)),
     async launch(app: TvApp) {
       const id = await run((tv) => tv.launch(app));

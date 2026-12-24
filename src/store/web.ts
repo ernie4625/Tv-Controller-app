@@ -44,6 +44,7 @@ export function createWebStore(
     log: [],
     searching: false,
     found: [],
+    sleepAt: null,
   };
   let socket: WebSocket | null = null;
   /** Resolves once the Mac has sent its first state. */
@@ -191,6 +192,8 @@ export function createWebStore(
     press: (key) => ask('press', key),
     typeText: (text) => ask('typeText', text),
     launch: (app) => ask('launch', app),
+    openSettings: (page) => ask('openSettings', page),
+    setSleep: (minutes) => ask('setSleep', minutes),
     currentApp: () => ask('currentApp'),
     refreshApps: () => ask('refreshApps'),
     buttonFor: (id) => state.remote.apps.find((a) => idsFor(a).includes(id)),

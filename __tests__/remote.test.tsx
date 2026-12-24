@@ -354,3 +354,17 @@ it('VoiceOver works after a drag-off', async () => {
   await wait(200);
   expect(sent()).toHaveLength(2);
 });
+
+it('opens settings and sleep from their own buttons', async () => {
+  await link();
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText('Settings'));
+  await act(async () => fireEvent.press(await screen.findByText('Sound')));
+  await waitFor(() => expect(mockTv.commands.some((c) => c.includes('SOUND_SETTINGS'))).toBe(true));
+  expect(screen.queryByText('Fire TV settings')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Sleep'));
+  // This renders the iPhone app, which can't keep a timer going while closed.
+  expect(screen.queryByText('Sleep timer')).toBeNull();
+  await act(async () => fireEvent.press(await screen.findByText('Sleep now')));
+  await waitFor(() => expect(sent()).toEqual(['input keyevent 223']));
+});

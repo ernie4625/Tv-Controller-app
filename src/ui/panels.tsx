@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { guessName, idsFor, knownName, type TvApp } from '@/firetv/apps';
 import { explain } from '@/firetv/errors';
+import { SETTINGS, type SettingsPage } from '@/firetv/settings';
 import { tvStore, useTv } from '@/store';
 
 import { Btn, Field, Heading, Note, Panel, Problem, Row } from './panel';
@@ -267,6 +268,76 @@ export function ListPanel(p: { onPick: (app: TvApp) => void; onClose: () => void
           </Note>
         )
       )}
+    </Panel>
+  );
+}
+
+const SLEEP_MINUTES = [15, 30, 45, 60, 90, 120];
+/** An iPhone stops an app's timers soon after it leaves the screen; the helper on the Mac keeps going. */
+const HAS_TIMER = Platform.OS === 'web';
+
+export const clock = (at: number) =>
+  new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+export function SleepPanel(p: { onKey: (key: 'sleep' | 'wake') => void; onClose: () => void }) {
+  const s = useTv();
+  const { busy, error, run } = useAction();
+  const press = (key: 'sleep' | 'wake') => {
+    p.onClose();
+    p.onKey(key);
+  };
+  const timer = async (minutes: number | null) => {
+    if (await run(() => tvStore.setSleep(minutes))) p.onClose();
+  };
+  return (
+    <Panel title="Sleep" onClose={p.onClose}>
+      <Row>
+        <Btn grow go title="Sleep now" onPress={() => press('sleep')} />
+        <Btn grow title="Wake up" onPress={() => press('wake')} />
+      </Row>
+      {HAS_TIMER && (
+        <>
+          <Heading>Sleep timer</Heading>
+          {[SLEEP_MINUTES.slice(0, 3), SLEEP_MINUTES.slice(3)].map((row) => (
+            <Row key={row[0]}>
+              {row.map((n) => (
+                <Btn
+                  key={n}
+                  grow
+                  title={n < 60 ? `${n} min` : `${n / 60} hr`}
+                  disabled={busy}
+                  onPress={() => void timer(n)}
+                />
+              ))}
+            </Row>
+          ))}
+          <Problem text={error} />
+          {s.sleepAt === null ? (
+            <Note>The TV goes to sleep by itself, even with your phone locked.</Note>
+          ) : (
+            <>
+              <Note>The TV goes to sleep at {clock(s.sleepAt)}.</Note>
+              <Btn title="Turn the timer off" disabled={busy} onPress={() => void timer(null)} />
+            </>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+export function SettingsPanel(p: { onPick: (page: SettingsPage) => void; onClose: () => void }) {
+  const pages = Object.keys(SETTINGS) as SettingsPage[];
+  return (
+    <Panel title="Fire TV settings" onClose={p.onClose}>
+      <Btn go title={SETTINGS.main.label} onPress={() => p.onPick('main')} />
+      <Heading>Go straight to</Heading>
+      {pages
+        .filter((page) => page !== 'main')
+        .map((page) => (
+          <Btn key={page} title={SETTINGS[page].label} onPress={() => p.onPick(page)} />
+        ))}
+      <Note>They open on the TV. Then use the arrows and OK as usual.</Note>
     </Panel>
   );
 }
