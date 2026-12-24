@@ -145,9 +145,9 @@ it('adds from the list, then renames and removes', async () => {
 it('types text the TV can accept', async () => {
   await link();
   render(<Remote />);
-  fireEvent.press(screen.getByLabelText('Keyboard'));
-  fireEvent.changeText(screen.getByLabelText('Text to type on the TV'), 'it’s café');
-  fireEvent.press(screen.getByText('Send text'));
+  fireEvent.press(screen.getByLabelText('Talk or type'));
+  fireEvent.changeText(screen.getByLabelText('What to do, or text for the TV'), 'it’s café');
+  fireEvent.press(screen.getByText('Type on TV'));
   await waitFor(() => expect(sent()).toEqual([`input text 'it'\\''s%scafe'`]));
   expect(plain('“a”—b…')).toBe('"a"-b...');
 });
@@ -254,11 +254,11 @@ it('late connect does not close another panel', async () => {
   fireEvent.press(screen.getByLabelText(/Opens TV options/));
   fireEvent.press(screen.getByText('Connect again'));
   fireEvent.press(screen.getByText('Close'));
-  fireEvent.press(screen.getByLabelText('Keyboard'));
-  fireEvent.changeText(screen.getByLabelText('Text to type on the TV'), 'stranger');
+  fireEvent.press(screen.getByLabelText('Talk or type'));
+  fireEvent.changeText(screen.getByLabelText('What to do, or text for the TV'), 'stranger');
   await wait(1500);
   expect(tvStore.get().status).toBe('connected');
-  expect(screen.queryByLabelText('Text to type on the TV')).toBeTruthy();
+  expect(screen.queryByLabelText('What to do, or text for the TV')).toBeTruthy();
 });
 it('list says loading before it has loaded', async () => {
   mockTv.delayMs = 400;
@@ -367,4 +367,23 @@ it('opens settings and sleep from their own buttons', async () => {
   expect(screen.queryByText('Sleep timer')).toBeNull();
   await act(async () => fireEvent.press(await screen.findByText('Sleep now')));
   await waitFor(() => expect(sent()).toEqual(['input keyevent 223']));
+});
+
+it('obeys a spoken command after a pause, but waits for a button when typed', async () => {
+  await link();
+  render(<Remote />);
+  const field = () => screen.getByLabelText('What to do, or text for the TV');
+  fireEvent.press(screen.getByLabelText('Talk or type'));
+  fireEvent.changeText(field(), 'Volume');
+  fireEvent.changeText(field(), 'Volume up three');
+  expect(sent()).toEqual([]);
+  await waitFor(() => expect(sent()).toHaveLength(3), { timeout: 3000 });
+  expect(sent()).toEqual(Array(3).fill('input keyevent 24'));
+
+  fireEvent.press(screen.getByLabelText('Talk or type'));
+  for (const t of ['h', 'ho', 'hom', 'home']) fireEvent.changeText(field(), t);
+  await act(() => new Promise((r) => setTimeout(r, 1500)));
+  expect(sent()).toHaveLength(3);
+  await act(async () => fireEvent.press(screen.getByText('Do it')));
+  await waitFor(() => expect(sent()).toHaveLength(4));
 });

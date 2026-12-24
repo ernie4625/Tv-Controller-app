@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { guessName, idsFor, knownName, type TvApp } from '@/firetv/apps';
 import { explain } from '@/firetv/errors';
 import { SETTINGS, type SettingsPage } from '@/firetv/settings';
+import { understand, type Command } from '@/firetv/voice';
 import { tvStore, useTv } from '@/store';
 
 import { Btn, Field, Heading, Note, Panel, Problem, Row } from './panel';
@@ -42,38 +43,77 @@ export const plain = (text: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
-export function TypePanel(p: { onClose: () => void }) {
+/** Speech arrives in words, typing in letters. Pausing this long after speaking is enough to go. */
+const SPOKEN_PAUSE_MS = 1300;
+
+/** Commands or text, spoken with the keyboard's own microphone or typed. */
+export function TalkPanel(p: { onCommand: (command: Command) => void; onClose: () => void }) {
+  const s = useTv();
   const [text, setText] = useState('');
+  const [typedByHand, setTypedByHand] = useState(false);
+  const [lost, setLost] = useState(false);
   const { busy, error, run } = useAction();
+  const command = understand(text, [...s.remote.apps, ...(s.tv?.apps ?? [])]);
+
+  const obey = () => {
+    if (!command) {
+      setLost(true);
+      return;
+    }
+    p.onClose();
+    p.onCommand(command);
+  };
+  const onPause = useEffectEvent(obey);
+  const spoken = text !== '' && !typedByHand && command !== null;
+  useEffect(() => {
+    if (!spoken) return;
+    const timer = setTimeout(() => onPause(), SPOKEN_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [spoken, text]);
+
+  const change = (next: string) => {
+    if (next === '') setTypedByHand(false);
+    else if (Math.abs(next.length - text.length) === 1) setTypedByHand(true);
+    setText(next);
+    setLost(false);
+  };
   const send = async () => {
     if (!text || busy) return;
-    if (await run(() => tvStore.typeText(plain(text)))) setText('');
+    if (await run(() => tvStore.typeText(plain(text)))) change('');
   };
   return (
-    <Panel title="Type on the TV" onClose={p.onClose}>
+    <Panel title="Say it or type it" onClose={p.onClose}>
       <Field
         autoFocus
         value={text}
-        onChangeText={setText}
-        placeholder="Search for a show"
-        accessibilityLabel="Text to type on the TV"
-        returnKeyType="send"
+        onChangeText={change}
+        placeholder="Open Netflix"
+        accessibilityLabel="What to do, or text for the TV"
+        returnKeyType="go"
         submitBehavior="submit"
-        onSubmitEditing={() => void send()}
+        onSubmitEditing={() => (command ? obey() : void send())}
       />
-      <Btn
-        go
-        title={busy ? 'Sending…' : 'Send text'}
-        disabled={!text || busy}
-        onPress={() => void send()}
-      />
+      <Row>
+        <Btn grow go={command !== null} title="Do it" disabled={!text} onPress={() => obey()} />
+        <Btn
+          grow
+          go={text !== '' && command === null}
+          title={busy ? 'Sending…' : 'Type on TV'}
+          disabled={!text || busy}
+          onPress={() => void send()}
+        />
+      </Row>
+      <Problem text={error ?? (lost ? 'I don’t know that one yet.' : null)} />
+      <Note>
+        To talk, tap the microphone on your iPhone’s keyboard. Try “open Netflix”, “volume up five”,
+        “pause”, “go home” or “sleep in 30 minutes”.
+      </Note>
       <Row>
         <Btn grow title="Delete on TV" onPress={() => void run(() => tvStore.press('backspace'))} />
         <Btn grow title="Enter on TV" onPress={() => void run(() => tvStore.press('enter'))} />
       </Row>
-      <Problem text={error} />
       <Note>
-        Open a search box on the TV first. Don’t type passwords here: this connection isn’t
+        For “Type on TV”, open a search box there first. Don’t type passwords: this connection isn’t
         encrypted.
       </Note>
     </Panel>
@@ -274,7 +314,7 @@ export function ListPanel(p: { onPick: (app: TvApp) => void; onClose: () => void
 
 const SLEEP_MINUTES = [15, 30, 45, 60, 90, 120];
 /** An iPhone stops an app's timers soon after it leaves the screen; the helper on the Mac keeps going. */
-const HAS_TIMER = Platform.OS === 'web';
+export const HAS_TIMER = Platform.OS === 'web';
 
 export const clock = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

@@ -61,6 +61,7 @@ Later, native app: Needs the Apple Developer Program ($99/yr, not enrolled as fa
 - [ ] Play/Pause, Rewind and Fast-forward work in Netflix and Prime Video
 - [ ] Volume, Mute and Power work
 - [ ] Sleep now and Wake up work; the sleep timer puts the TV to sleep with the phone locked
+- [ ] Talk: tap the microphone button, then the one on the iPhone's keyboard, and say "open Netflix"; it happens after a short pause
 - [ ] Settings opens on the TV, and so do the direct pages (which ones the Cube has is a guess; a missing one opens the main page)
 - [ ] Netflix opens in one tap from inside another app. So do Prime Video, YouTube, HBO Max and Paramount+ (their IDs are best guesses)
 - [ ] Add app: open an app on the TV, tap Save app, and its new button opens it. Hold a button to rename, move or remove it

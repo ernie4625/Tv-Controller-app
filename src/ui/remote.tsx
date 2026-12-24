@@ -6,7 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { knownName, type TvApp } from '@/firetv/apps';
 import { explain } from '@/firetv/errors';
 import type { RemoteKey } from '@/firetv/keys';
-import { SETTINGS } from '@/firetv/settings';
+import { SETTINGS, type SettingsPage } from '@/firetv/settings';
+import type { Command } from '@/firetv/voice';
 import { tvStore, useTv, type TvState } from '@/store';
 
 import { AppGrid, RECORD_HELP, RecordBar } from './apps';
@@ -15,18 +16,20 @@ import { Key, Legend, type IconName } from './key';
 import { Sheet } from './panel';
 import {
   AppPanel,
+  HAS_TIMER,
   ListPanel,
   SettingsPanel,
   SleepPanel,
+  TalkPanel,
   TvPanel,
-  TypePanel,
   clock,
+  plain,
 } from './panels';
 import { Ring } from './ring';
 import { Rocker } from './rocker';
 import { COLOR, FINISHES, gradient, RED_CAP, useMetrics } from './theme';
 
-type Open = null | 'tv' | 'type' | 'list' | 'sleep' | 'settings' | { app: TvApp };
+type Open = null | 'tv' | 'talk' | 'list' | 'sleep' | 'settings' | { app: TvApp };
 /** Longer than a double tap. */
 const SETTLE_MS = 500;
 /** What fits in the little display; the TV panel shows the rest. */
@@ -127,6 +130,29 @@ export function Remote() {
     }
   };
   const press = (key: RemoteKey) => act(NAMES[key] ?? key, () => tvStore.press(key));
+
+  const launch = (app: TvApp) => act(`Opening ${app.name}`, () => tvStore.launch(app));
+  const settings = (page: SettingsPage) =>
+    act(`Opening ${SETTINGS[page].label}`, () => tvStore.openSettings(page));
+  const obey = async (c: Command) => {
+    switch (c.do) {
+      case 'press':
+        // One at a time: the TV drops presses that pile up.
+        for (let i = 0; i < c.times; i++) await press(c.key);
+        return;
+      case 'open':
+        return launch(c.app);
+      case 'settings':
+        return settings(c.page);
+      case 'sleep':
+        if (!HAS_TIMER) return setOpen('sleep');
+        return act(c.minutes === null ? 'Timer is off' : 'Timer is on', () =>
+          tvStore.setSleep(c.minutes),
+        );
+      case 'type':
+        return act('Typing on the TV', () => tvStore.typeText(plain(c.text)));
+    }
+  };
 
   const saveCurrent = async () => {
     const mine = session.current;
@@ -252,10 +278,10 @@ export function Remote() {
             <Rocker press={press} m={m} f={f} />
             <Key
               {...key}
-              label="Keyboard"
-              icon="keyboard-outline"
+              label="Talk or type"
+              icon="microphone-outline"
               onLift
-              fire={async () => setOpen(s.tv ? 'type' : 'tv')}
+              fire={async () => setOpen(s.tv ? 'talk' : 'tv')}
               style={round}
             />
           </View>
@@ -285,7 +311,7 @@ export function Remote() {
                 show={added}
                 onOpen={(app) =>
                   settled(() => {
-                    act(`Opening ${app.name}`, () => tvStore.launch(app)).catch(() => {});
+                    launch(app).catch(() => {});
                   })
                 }
                 onEdit={(app) => setOpen({ app })}
@@ -299,7 +325,9 @@ export function Remote() {
       {/* One sheet whose contents change: iOS won't open a second one while the first is closing. */}
       {open !== null && (
         <Sheet onClose={close}>
-          {open === 'type' && <TypePanel onClose={close} />}
+          {open === 'talk' && (
+            <TalkPanel onCommand={(c) => void obey(c).catch(() => {})} onClose={close} />
+          )}
           {open === 'list' && <ListPanel onPick={(app) => void add(app)} onClose={close} />}
           {open === 'sleep' && (
             <SleepPanel onKey={(k) => void press(k).catch(() => {})} onClose={close} />
@@ -308,9 +336,7 @@ export function Remote() {
             <SettingsPanel
               onPick={(page) => {
                 close();
-                act(`Opening ${SETTINGS[page].label}`, () => tvStore.openSettings(page)).catch(
-                  () => {},
-                );
+                settings(page).catch(() => {});
               }}
               onClose={close}
             />

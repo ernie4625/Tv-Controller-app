@@ -1,0 +1,58 @@
+import { DEFAULT_APPS } from '@/firetv/apps';
+import { understand } from '@/firetv/voice';
+
+const APPS = [...DEFAULT_APPS, { id: 'org.example.kids', name: 'Home Videos' }];
+const said = (s: string) => {
+  const c = understand(s, APPS);
+  if (!c) return null;
+  if (c.do === 'press') return `${c.key} ${c.times}`;
+  if (c.do === 'open') return c.app.name;
+  return c.do === 'settings' ? `settings ${c.page}` : c.do === 'sleep' ? c.minutes : c.text;
+};
+
+it.each([
+  ['Open Netflix.', 'Netflix'],
+  ['Hey Alexa, open Netflix on the TV please', 'Netflix'],
+  ['go to YouTube', 'YouTube'],
+  ['put on HBO', 'HBO Max'],
+  ['open Paramount Plus', 'Paramount+'],
+  ['Open paramount', 'Paramount+'],
+  ['Prime', 'Prime Video'],
+  ['launch the Home Videos app', 'Home Videos'],
+  ['Volume up', 'volumeUp 2'],
+  ['turn it down by five', 'volumeDown 5'],
+  ['Volume up 100', 'volumeUp 20'],
+  ['Mute', 'mute 1'],
+  ['Pause the movie', 'playPause 1'],
+  ['play', 'playPause 1'],
+  ['go home', 'home 1'],
+  ['Go back two times', 'back 2'],
+  ['down 3', 'down 3'],
+  ['OK', 'select 1'],
+  ['Turn off the TV', 'sleep 1'],
+  ['Turn the TV on', 'wake 1'],
+  ['Sleep in 30 minutes', 30],
+  ['turn off in forty five minutes', 45],
+  ['Set a sleep timer for an hour', 60],
+  ['sleep in an hour and a half', 90],
+  ['sleep in half an hour', 30],
+  ['Cancel the sleep timer', 'null'],
+  ['open settings', 'settings main'],
+  ['open Wi-Fi settings', 'settings network'],
+  ['Search for Moana 2.', 'Moana 2'],
+  ['type Bob’s Burgers', 'Bob’s Burgers'],
+])('understands "%s"', (sentence, expected) => {
+  expect(String(said(sentence))).toBe(String(expected));
+  expect(understand(sentence, APPS)).not.toBeNull();
+});
+
+it.each([
+  '',
+  'how are you',
+  'open',
+  'open the door',
+  'sleep in 9 hours',
+  'a',
+  'play Moana',
+  'volume up 0',
+])('does nothing for "%s"', (sentence) => expect(understand(sentence, APPS)).toBeNull());

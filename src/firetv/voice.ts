@@ -1,0 +1,147 @@
+import { knownName, type TvApp } from './apps';
+import type { RemoteKey } from './keys';
+import type { SettingsPage } from './settings';
+
+/** What a spoken or typed sentence asks for. */
+export type Command =
+  | { do: 'press'; key: RemoteKey; times: number }
+  | { do: 'open'; app: TvApp }
+  | { do: 'settings'; page: SettingsPage }
+  | { do: 'sleep'; minutes: number | null }
+  | { do: 'type'; text: string };
+
+const NUMBERS =
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen'.split(
+    ' ',
+  );
+const TENS: Record<string, number> = {
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  ninety: 90,
+};
+const MAX_TIMES = 20;
+const MAX_MINUTES = 240;
+
+const KEYS: [RegExp, RemoteKey, number?][] = [
+  [/^(volume up|turn (it|the volume|volume) up|turn up( the)? volume|louder)$/, 'volumeUp', 2],
+  [
+    /^(volume down|turn (it|the volume|volume) down|turn down( the)? volume|quieter|softer)$/,
+    'volumeDown',
+    2,
+  ],
+  [/^(mute|unmute|silence)( (it|the volume))?$/, 'mute'],
+  [/^(pause|play|resume|continue|stop)( (it|the (show|movie|video)))?$/, 'playPause'],
+  [/^(rewind|go backwards)$/, 'rewind'],
+  [/^(fast forward|skip ahead|forward)$/, 'fastForward'],
+  [/^(go )?home( screen)?$|^go to( the)? home( screen)?$/, 'home'],
+  [/^(go )?back$/, 'back'],
+  [/^((open|show)( the)? )?menu$/, 'menu'],
+  [/^(ok|okay|select|enter|click)$/, 'select'],
+  [/^(go |move |scroll )?up$/, 'up'],
+  [/^(go |move |scroll )?down$/, 'down'],
+  [/^(go |move )?left$/, 'left'],
+  [/^(go |move )?right$/, 'right'],
+  [/^(turn off|turn it off|power off|shut (it )?off|go to sleep|sleep( now)?)$/, 'sleep'],
+  [/^(turn on|turn it on|power on|wake( it)?( up)?)$/, 'wake'],
+];
+
+const PAGES: [RegExp, SettingsPage][] = [
+  [/^(all )?settings?$/, 'main'],
+  [/^(wi ?fi|network|internet)( settings?)?$/, 'network'],
+  [/^(sound|audio) settings?$/, 'sound'],
+  [/^(display|screen|picture) settings?$/, 'display'],
+  [/^bluetooth( settings?)?$/, 'bluetooth'],
+];
+
+const number = (word: string | undefined): number | null => {
+  if (!word) return null;
+  if (/^\d{1,3}$/.test(word)) return Number(word);
+  const [ten, one] = word.split(' ');
+  if (TENS[ten]) return TENS[ten] + (one ? NUMBERS.indexOf(one) : 0);
+  const at = NUMBERS.indexOf(word);
+  if (at >= 0) return at;
+  return word === 'a' || word === 'an' ? 1 : null;
+};
+const N = `(\\d{1,3}|(?:${Object.keys(TENS).join('|')})(?: (?:${NUMBERS.slice(1, 10).join('|')}))?|${NUMBERS.join('|')}|an?)`;
+
+function minutesIn(text: string): number | null {
+  if (/^half an hour$/.test(text)) return 30;
+  if (/^(an|one|1) hour and a half$/.test(text)) return 90;
+  const m = text.match(new RegExp(`^${N}(?: and a half)? (minutes?|mins?|hours?|hrs?)$`));
+  const n = number(m?.[1]);
+  if (!m || n === null) return null;
+  return m[2].startsWith('h') ? n * 60 + (/and a half/.test(text) ? 30 : 0) : n;
+}
+
+const squash = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/\+/g, 'plus')
+    .replace(/[^a-z0-9]/g, '');
+
+/** "hbo", "HBO Max" and "h b o max" all find HBO Max; an exact name beats the start of one. */
+function findApp(said: string, apps: readonly TvApp[]): TvApp | undefined {
+  const want = squash(said)
+    .replace(/^the(?=.{3})/, '')
+    .replace(/app$/, '');
+  if (want.length < 2) return undefined;
+  const names = (a: TvApp) => [a.name, knownName(a.id) ?? ''].map(squash).filter(Boolean);
+  return (
+    apps.find((a) => names(a).includes(want)) ??
+    apps.find((a) => names(a).some((n) => n.startsWith(want) && want.length >= 3)) ??
+    apps.find((a) => names(a).some((n) => n.length >= 4 && want === `${n}plus`))
+  );
+}
+
+/** Understands a short command, or returns null. `apps` are searched in order. */
+export function understand(sentence: string, apps: readonly TvApp[]): Command | null {
+  const plain = sentence
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^a-z0-9+]+/g, ' ')
+    .trim()
+    .replace(/^((hey|ok|okay|please|can you|could you|would you|alexa|couchpilot) )+/, '')
+    .replace(/ (please|now|for me)$/, '');
+  // Text for the TV keeps its own spelling.
+  const typed = sentence.trim().match(/^(?:please )?(?:search(?: for)?|type|look for)\s+(.+)$/i);
+  if (typed) return { do: 'type', text: typed[1].replace(/[.!?]$/, '') };
+
+  const text = plain
+    .replace(/ (on )?(the |my )?(tv|television|fire tv)$/, '')
+    .replace(/^turn the tv /, 'turn ');
+  if (/^(cancel|stop|turn off)( the)?( sleep)? timer$/.test(text))
+    return { do: 'sleep', minutes: null };
+  const timed = text.match(
+    /^(?:go to sleep|sleep|turn (?:it )?off|shut (?:it )?off|(?:set )?(?:a |the )?sleep timer(?: for)?)(?: in| for| after)? (.+)$/,
+  );
+  if (timed) {
+    const minutes = minutesIn(timed[1]);
+    return minutes && minutes <= MAX_MINUTES ? { do: 'sleep', minutes } : null;
+  }
+
+  const repeat = text.match(new RegExp(`^(.+?)(?: by)? ${N}(?: times?)?$`));
+  for (const [words, times] of [
+    [text, null],
+    [repeat?.[1], number(repeat?.[2])],
+  ] as const) {
+    if (!words || times === 0) continue;
+    for (const [pattern, key, usual = 1] of KEYS) {
+      if (!pattern.test(words)) continue;
+      // Twice would undo some of these, so only what can be counted is repeated.
+      const counts = !['mute', 'playPause', 'home', 'sleep', 'wake'].includes(key);
+      return { do: 'press', key, times: counts ? Math.min(times ?? usual, MAX_TIMES) : 1 };
+    }
+  }
+
+  const opened = text.match(
+    /^(?:open|launch|start|go to|put on|switch to|watch|play)(?: up)? (.+)$/,
+  );
+  const target = (opened?.[1] ?? text).replace(/^(the|my) /, '');
+  const page = PAGES.find(([p]) => p.test(target))?.[1];
+  if (page) return { do: 'settings', page };
+  const app = findApp(target, apps);
+  return app ? { do: 'open', app } : null;
+}
