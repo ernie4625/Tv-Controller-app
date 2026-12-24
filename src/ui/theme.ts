@@ -74,7 +74,13 @@ export function gradient(css: string): ViewStyle {
     : ({ experimental_backgroundImage: css } as ViewStyle);
 }
 
-export type Metrics = { u: (n: number) => number; width: number; height: number };
+export type Metrics = {
+  u: (n: number) => number;
+  width: number;
+  height: number;
+  centerX: number;
+  centerY: number;
+};
 
 /** One design unit is 1 pt on a 390 pt wide iPhone, and scales so the whole remote always fits. */
 export function useMetrics(): Metrics {
@@ -83,5 +89,11 @@ export function useMetrics(): Metrics {
   const free = height - insets.top - insets.bottom;
   const unit = Math.min(1.12, Math.max(0.78, Math.min(free / 722, width / 390)));
   const u = (n: number) => n * unit;
-  return { u, width: u(368), height: Math.min(u(806), Math.max(u(696), free - u(20))) };
+  return {
+    u,
+    width: u(368),
+    height: Math.min(u(806), Math.max(u(696), free - u(20))),
+    centerX: width / 2,
+    centerY: insets.top + free / 2,
+  };
 }

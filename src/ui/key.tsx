@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { COLOR, gradient, type Metrics } from './theme';
-import { usePress } from './use-press';
+import { INSTANT, usePress } from './use-press';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -74,6 +74,8 @@ export function Key(p: {
   textStyle?: ComponentProps<typeof Text>['style'];
   fire: () => Promise<unknown>;
   repeat?: boolean;
+  /** Fire when the finger lifts, for buttons that open something under it. */
+  onLift?: boolean;
   m: Metrics;
   radius: number;
   background: string;
@@ -88,7 +90,8 @@ export function Key(p: {
       hitSlop={5}
       pressRetentionOffset={30}
       style={p.style}
-      {...press}
+      {...INSTANT}
+      {...(p.onLift ? { onPress: () => void p.fire().catch(() => {}) } : press)}
     >
       {({ pressed }) => (
         <Cap down={pressed} radius={p.radius} m={p.m} background={p.background} wall={p.wall}>

@@ -11,24 +11,8 @@ import {
   type Packet,
 } from './adb-packet';
 import { binaryToBytes, bytesToBinary, concat } from './bytes';
+import { AdbError } from './errors';
 import type { ByteSocket, OpenSocket } from './socket';
-
-export type AdbFailure =
-  | 'unreachable' // nothing answered on the port
-  | 'not-approved' // the user did not accept the prompt on the TV
-  | 'unrecognised' // reconnecting, but the TV no longer knows this phone
-  | 'unsupported' // answered, but not with the protocol we speak
-  | 'lost' // was connected, now gone
-  | 'timeout'; // connected, but a command got no reply
-
-export class AdbError extends Error {
-  constructor(
-    readonly reason: AdbFailure,
-    detail: string,
-  ) {
-    super(detail);
-  }
-}
 
 export type ConnectOptions = {
   key: AdbKey;

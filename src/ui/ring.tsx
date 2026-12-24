@@ -12,7 +12,7 @@ import type { RemoteKey } from '@/firetv/keys';
 import { capShadow, Key, Legend } from './key';
 import { BRASS_CAP, COLOR, gradient, type Finish, type Metrics } from './theme';
 import { TiltLayer } from './tilt-layer';
-import { usePress } from './use-press';
+import { INSTANT, usePress } from './use-press';
 
 type Direction = 'up' | 'right' | 'down' | 'left';
 
@@ -103,6 +103,7 @@ function Quarters(p: {
     <Pressable
       accessible={false}
       testID="ring"
+      {...INSTANT}
       style={[StyleSheet.absoluteFill, { borderRadius: p.size / 2 }]}
       onPressIn={(e: GestureResponderEvent) => {
         const d = directionAt(e.nativeEvent.locationX, e.nativeEvent.locationY, p.size);

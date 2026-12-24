@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   Modal,
@@ -14,9 +14,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { COLOR, gradient } from './theme';
 
+const SHIELD_MS = 350;
+
 /** Opens from the top, so the iPhone keyboard never covers it. */
 export function Sheet(p: { onClose: () => void; children: ReactNode }) {
   const insets = useSafeAreaInsets();
+  // The tap that opened this can still be finishing; without a shield it would press what's under it.
+  const [shield, setShield] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setShield(false), SHIELD_MS);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <Modal transparent animationType="fade" onRequestClose={p.onClose}>
       <View style={[styles.scrim, { paddingTop: insets.top + 12, paddingBottom: insets.bottom }]}>
@@ -27,6 +35,7 @@ export function Sheet(p: { onClose: () => void; children: ReactNode }) {
           onPress={p.onClose}
         />
         {p.children}
+        {shield && <Pressable accessible={false} style={StyleSheet.absoluteFill} />}
       </View>
     </Modal>
   );

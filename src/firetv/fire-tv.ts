@@ -1,10 +1,8 @@
-import { AdbClient, AdbError, type ConnectOptions } from './adb-client';
+import { AdbClient, type ConnectOptions } from './adb-client';
 import { buildAppList, idsFor, isPackageName, parseCurrentApp, type TvApp } from './apps';
 import { utf8 } from './bytes';
+import { CommandError } from './errors';
 import { KEY_CODES, type RemoteKey } from './keys';
-
-/** Problems with the request itself; the connection is fine. Safe to show as-is. */
-export class CommandError extends Error {}
 
 /** Past this many waiting presses the TV is behind, and playing them all back later would surprise. */
 const MAX_WAITING_KEYS = 8;
@@ -124,24 +122,4 @@ export class FireTv {
 /** Single quotes stop the TV's shell from interpreting anything inside. */
 function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
-}
-
-export function explain(e: unknown): string {
-  if (e instanceof CommandError) return e.message;
-  if (e instanceof AdbError) {
-    switch (e.reason) {
-      case 'unreachable':
-        return "Can't reach the TV. Check that it's on, that ADB Debugging is on, and that your iPhone is on the same Wi-Fi with Local Network allowed in iPhone Settings.";
-      case 'not-approved':
-        return 'The TV didn\'t approve this iPhone. Try again and choose "Always allow" on the TV.';
-      case 'unrecognised':
-        return 'The TV no longer recognizes this iPhone. Connect to it again to approve it.';
-      case 'unsupported':
-        return "This TV answered in a way we don't support.";
-      case 'lost':
-      case 'timeout':
-        return 'Lost contact with the TV.';
-    }
-  }
-  return 'Something went wrong.';
 }

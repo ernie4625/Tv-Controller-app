@@ -215,7 +215,7 @@ it('cancel while saving does not add', async () => {
 it('saving a renamed app twice keeps its name (unknown)', async () => {
   await link();
   render(<Remote />);
-  act(() => tvStore.addApp({ id: 'org.example.game', name: 'Kids' }));
+  await act(() => tvStore.addApp({ id: 'org.example.game', name: 'Kids' }));
   onScreen = focus('org.example.game');
   fireEvent.press(screen.getByLabelText('Add an app'));
   await settle();
@@ -227,7 +227,7 @@ it('saving a renamed app twice keeps its name (unknown)', async () => {
 it('saving a renamed app twice keeps its name (known)', async () => {
   await link();
   render(<Remote />);
-  act(() => tvStore.addApp({ id: 'com.netflix.ninja', name: 'Movies' }));
+  await act(() => tvStore.addApp({ id: 'com.netflix.ninja', name: 'Movies' }));
   onScreen = focus('com.netflix.ninja');
   fireEvent.press(screen.getByLabelText('Add an app'));
   await settle();
@@ -299,7 +299,7 @@ it('hold: slow TV sends no backlog; drop stops', async () => {
 it('29 apps, then full', async () => {
   await link();
   render(<Remote />);
-  act(() => {
+  await act(async () => {
     for (let i = 0; i < 24; i++)
       tvStore.addApp({ id: `org.x.a${i}`, name: `Very long application ${i}` });
   });

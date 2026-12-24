@@ -6,7 +6,7 @@ import type { RemoteKey } from '@/firetv/keys';
 import { capShadow, Legend, WELL_SHADOW } from './key';
 import { COLOR, gradient, type Finish, type Metrics } from './theme';
 import { TiltLayer } from './tilt-layer';
-import { usePress } from './use-press';
+import { INSTANT, usePress } from './use-press';
 
 type Side = 'volumeDown' | 'volumeUp';
 
@@ -63,6 +63,7 @@ function Half(p: {
       accessibilityRole="button"
       accessibilityLabel={p.label}
       style={styles.half}
+      {...INSTANT}
       onPress={hold.onPress}
       onPressIn={() => {
         p.onHold(p.side);

@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { guessName, idsFor, knownName, type TvApp } from '@/firetv/apps';
-import { explain } from '@/firetv/fire-tv';
+import { explain } from '@/firetv/errors';
 import { tvStore, useTv } from '@/store';
 
 import { Btn, Field, Heading, Note, Panel, Problem, Row } from './panel';
 import { FINISHES } from './theme';
+
+/** In a browser, the helper on the Mac is what the TV sees. */
+const HOST = Platform.OS === 'web' ? 'Mac' : 'iPhone';
 
 /** Runs an action and keeps its error message for the panel to show. */
 function useAction(startBusy = false) {
@@ -106,10 +110,10 @@ export function TvPanel(p: { onClose: () => void }) {
     return (
       <Panel title="Look at your TV" onClose={p.onClose}>
         <Note>
-          The TV is asking whether to allow this iPhone. With your Fire TV remote, tick “Always
+          The TV is asking whether to allow this {HOST}. With your Fire TV remote, tick “Always
           allow from this computer”, then choose OK.
         </Note>
-        <Note>Only accept it while you are connecting one of your own phones.</Note>
+        <Note>Only accept it while you are setting up your own remote.</Note>
         <Btn title="Cancel" onPress={() => tvStore.cancel()} />
       </Panel>
     );
@@ -119,7 +123,7 @@ export function TvPanel(p: { onClose: () => void }) {
     <Panel title={s.tv ? s.tv.name : 'Connect your Fire TV'} onClose={p.onClose}>
       {s.status === 'connected' && <Note>Connected at {s.tv?.ip}.</Note>}
       {s.status === 'preparing' && (
-        <Note>Getting this iPhone ready. The first time can take a minute.</Note>
+        <Note>Getting this {HOST} ready. The first time can take a minute.</Note>
       )}
       {s.status === 'connecting' && <Note>Connecting…</Note>}
       <Problem text={error ?? s.error} />
@@ -134,8 +138,8 @@ export function TvPanel(p: { onClose: () => void }) {
       )}
       {!s.tv && (
         <Note>
-          Turn the TV on, and keep this iPhone on the same Wi-Fi. ADB Debugging must be on: Settings
-          › My Fire TV › Developer Options.
+          Turn the TV on, and keep this {HOST} on the same network. ADB Debugging must be on:
+          Settings › My Fire TV › Developer Options.
         </Note>
       )}
       <Btn
@@ -155,9 +159,11 @@ export function TvPanel(p: { onClose: () => void }) {
       ))}
       {searched && !s.searching && !error && s.found.length === 0 && (
         <Note>
-          No TV answered. If iPhone Settings › Privacy & Security › Local Network lists CouchPilot,
-          turn it on. You can also type the TV’s address below. On the TV it’s under Settings › My
-          Fire TV › About › Network.
+          No TV answered.{' '}
+          {HOST === 'iPhone' &&
+            'If iPhone Settings › Privacy & Security › Local Network lists CouchPilot, turn it on. '}
+          You can also type the TV’s address below. On the TV it’s under Settings › My Fire TV ›
+          About › Network.
         </Note>
       )}
       {(searched || s.tv) && (
@@ -258,8 +264,8 @@ export function AppPanel(p: { app: TvApp; onAdded: (app: TvApp) => void; onClose
   const { error, run } = useAction();
   const save = async () => {
     const saved = await run(async () => {
-      if (at < 0) tvStore.addApp({ id: p.app.id, name });
-      else tvStore.renameApp(p.app.id, name);
+      if (at < 0) await tvStore.addApp({ id: p.app.id, name });
+      else await tvStore.renameApp(p.app.id, name);
     });
     if (!saved) return;
     if (at < 0) p.onAdded({ id: p.app.id, name });

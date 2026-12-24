@@ -1,5 +1,6 @@
 import { phone } from './phone';
-import { createTvStore, useStore } from './tv';
+import { createTvStore } from './tv';
+import { useStore } from './use-store';
 
 export const tvStore = createTvStore(phone);
 export const useTv = () => useStore(tvStore);

@@ -4,7 +4,7 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { knownName, type TvApp } from '@/firetv/apps';
-import { explain } from '@/firetv/fire-tv';
+import { explain } from '@/firetv/errors';
 import type { RemoteKey } from '@/firetv/keys';
 import { tvStore, useTv, type TvState } from '@/store';
 
@@ -117,7 +117,7 @@ export function Remote() {
     // Not try/finally: React Compiler would skip this whole component.
     await tvStore.currentApp().then(
       (id) => {
-        if (mine === session.current) add({ id, name: knownName(id) ?? '' });
+        if (mine === session.current) void add({ id, name: knownName(id) ?? '' });
       },
       (e: unknown) => {
         if (mine === session.current) tell(explain(e), true);
@@ -126,7 +126,7 @@ export function Remote() {
     if (mine === session.current) setSaving(false);
   };
   /** Apps we know get their name at once; the rest ask for one. */
-  const add = (app: TvApp) => {
+  const add = async (app: TvApp) => {
     record(false);
     const button = tvStore.buttonFor(app.id);
     if (button) {
@@ -144,7 +144,7 @@ export function Remote() {
     }
     setOpen(null);
     try {
-      tvStore.addApp(app);
+      await tvStore.addApp(app);
     } catch (e) {
       tell(explain(e), true);
       return;
@@ -214,6 +214,7 @@ export function Remote() {
               {...key}
               label="Keyboard"
               icon="keyboard-outline"
+              onLift
               fire={async () => setOpen(s.tv ? 'type' : 'tv')}
               style={round}
             />
@@ -259,7 +260,7 @@ export function Remote() {
       {open !== null && (
         <Sheet onClose={close}>
           {open === 'type' && <TypePanel onClose={close} />}
-          {open === 'list' && <ListPanel onPick={add} onClose={close} />}
+          {open === 'list' && <ListPanel onPick={(app) => void add(app)} onClose={close} />}
           {open === 'tv' && <TvPanel onClose={close} />}
           {typeof open === 'object' && (
             <AppPanel key={open.app.id} app={open.app} onAdded={setAdded} onClose={close} />

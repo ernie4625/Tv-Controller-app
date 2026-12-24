@@ -35,9 +35,8 @@ export function Body(p: { m: Metrics; f: Finish; children: ReactNode }) {
 
   const follow = (e: GestureResponderEvent) => {
     const { pageX, pageY } = e.nativeEvent;
-    e.currentTarget.measure((_x, _y, w, h, left, top) => {
-      if (w && h) lean(limit(((pageX - left) / w) * 2 - 1), limit(((pageY - top) / h) * 2 - 1));
-    });
+    // The remote is always centered, so its place follows from the window.
+    lean(limit((pageX - p.m.centerX) / (width / 2)), limit((pageY - p.m.centerY) / (height / 2)));
   };
 
   const tilt = useAnimatedStyle(() => ({

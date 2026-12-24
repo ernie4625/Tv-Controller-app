@@ -1,5 +1,9 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef } from 'react';
+import { Platform } from 'react-native';
+
+/** Browsers would otherwise wait 50 ms, and lose taps shorter than that. */
+export const INSTANT = Platform.OS === 'web' ? { delayPressIn: 0 } : null;
 
 const HOLD_MS = 420;
 const REPEAT_MS = 140;

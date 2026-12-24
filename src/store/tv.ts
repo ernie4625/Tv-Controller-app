@@ -1,8 +1,6 @@
-import { useSyncExternalStore } from 'react';
-
-import { AdbError } from '@/firetv/adb-client';
 import { DEFAULT_APPS, idsFor, type TvApp } from '@/firetv/apps';
-import { CommandError, FireTv, explain } from '@/firetv/fire-tv';
+import { AdbError, CommandError, explain as explainFor, type Host } from '@/firetv/errors';
+import { FireTv } from '@/firetv/fire-tv';
 import type { RemoteKey } from '@/firetv/keys';
 import { findTvs, isHomeAddress } from '@/firetv/scan';
 import type { ByteSocket } from '@/firetv/socket';
@@ -73,7 +71,16 @@ function isTemporary(e: unknown): boolean {
     : e instanceof NoWifiError;
 }
 
-export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_MS) {
+export function createTvStore(
+  phone: Phone,
+  retryMs: readonly number[] = RETRY_MS,
+  host: Host = 'iPhone',
+) {
+  const explain = (e: unknown) => explainFor(e, host);
+  const joinWifi =
+    host === 'Mac'
+      ? 'Your Mac is not on the home network the TV was set up on.'
+      : 'Join your home Wi-Fi on this iPhone, then try again.';
   let state = INITIAL;
   let device: FireTv | null = null;
   let attempt = 0;
@@ -127,7 +134,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
 
   const requireWifi = async () => {
     const address = await phone.wifiAddress();
-    if (!address) throw new NoWifiError('Join your home Wi-Fi on this iPhone, then try again.');
+    if (!address) throw new NoWifiError(joinWifi);
     return address;
   };
 
@@ -153,7 +160,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
       if (!current()) return;
       network = here;
       if (state.tv?.ip === ip && here !== state.tv.network) {
-        throw new NoWifiError('Join your home Wi-Fi on this iPhone, then try again.');
+        throw new NoWifiError(joinWifi);
       }
       const key = await phone.key();
       if (!current()) return;
@@ -345,7 +352,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
      * Adds a button. One already there with the same ID or name is replaced, which is also how a button
      * that opens nothing gets corrected.
      */
-    addApp(app: TvApp) {
+    async addApp(app: TvApp) {
       const name = app.name.trim().slice(0, MAX_NAME) || 'App';
       const same = (a: TvApp) => a.id === app.id || a.name.toLowerCase() === name.toLowerCase();
       arrangeApps((apps) => {
@@ -361,7 +368,7 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
     },
     correctApp: (id: string, to: string) =>
       arrangeApps((apps) => apps.map((a) => (a.id === id ? { ...a, id: to } : a))),
-    renameApp(id: string, name: string) {
+    async renameApp(id: string, name: string) {
       const next = name.trim().slice(0, MAX_NAME);
       if (next) arrangeApps((apps) => apps.map((a) => (a.id === id ? { ...a, name: next } : a)));
     },
@@ -380,7 +387,3 @@ export function createTvStore(phone: Phone, retryMs: readonly number[] = RETRY_M
 }
 
 export type TvStore = ReturnType<typeof createTvStore>;
-
-export function useStore(store: TvStore): TvState {
-  return useSyncExternalStore(store.subscribe, store.get, store.get);
-}
