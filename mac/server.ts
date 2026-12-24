@@ -82,7 +82,7 @@ export type ServerOptions = {
   /** The folder with the built page. */
   web: string;
   /** This Mac's name on the home network, such as "Mac-mini.local". */
-  name: () => string;
+  name: () => string; // Slow to look up, so only the setup page asks.
   heartbeatMs?: number;
 };
 
@@ -131,10 +131,7 @@ export function createRemoteServer({
   const isOurs = (req: IncomingMessage) => {
     const host = hostOf(req);
     return (
-      host === 'localhost' ||
-      host.endsWith('.local') ||
-      host === name().toLowerCase() ||
-      isIP(host.replace(/^\[|\]$/g, '')) > 0
+      host === 'localhost' || host.endsWith('.local') || isIP(host.replace(/^\[|\]$/g, '')) > 0
     );
   };
 

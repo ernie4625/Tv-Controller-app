@@ -20,6 +20,7 @@ let onMac: TvStore;
 let server: ReturnType<typeof createRemoteServer>;
 let phones: TvStore[];
 let heartbeatMs: number | undefined;
+const name = jest.fn(() => 'Mac-mini.local');
 
 const phone = (secret = disk.secret) => {
   const store = createWebStore(
@@ -50,7 +51,7 @@ const start = async (at = 0) => {
     store: onMac,
     secret: disk.secret,
     web: join(folder, 'web'),
-    name: () => 'Mac-mini.local',
+    name,
     heartbeatMs,
   });
   await server.listen(at, '127.0.0.1');
@@ -248,10 +249,12 @@ it('shows the secret only on the Mac itself', async () => {
 });
 
 it('answers only to its own names, not a website pointing at it', async () => {
+  name.mockClear();
   expect((await fetchPage('/', { Host: 'evil.com:8055' })).status).toBe(403);
   for (const Host of ['mac-mini.local:8055', '192.168.1.9:8055', '[fe80::1]:8055']) {
     expect((await fetchPage('/', { Host })).status).toBe(200);
   }
+  expect(name).not.toHaveBeenCalled();
   const at = `ws://127.0.0.1:${server.port()}/ws`;
   const s = new NodeSocket(at, { origin: 'http://evil.com', headers: { Host: 'evil.com' } });
   expect(await new Promise((r) => s.on('open', () => r('in')).on('error', () => r('out')))).toBe(

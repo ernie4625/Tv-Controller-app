@@ -18,7 +18,7 @@ function networkName(): string {
   } catch {
     // Not a Mac, or no name set.
   }
-  return hostname();
+  return `${hostname().split('.')[0]}.local`;
 }
 
 async function main() {
