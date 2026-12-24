@@ -14,7 +14,8 @@
     "test": "jest",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "postinstall": "patch-package",
-    "build:mac": "node mac/build.mjs"
+    "build:mac": "node mac/build.mjs",
+    "build:demo": "node demo/build.mjs"
   },
   "jest": {
     "preset": "jest-expo",

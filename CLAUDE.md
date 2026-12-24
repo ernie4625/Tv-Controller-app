@@ -30,6 +30,7 @@ Not now: Roku and other TVs, Android, payments, App Store listing.
 - `src/store/`: the saved TV, connection state, reconnecting. `phone.ts` is the only file that touches iPhone storage
 - `src/ui/`: the remote and its panels. `theme.ts` holds colors and sizes. `src/app/` only connects them to the app's lifecycle
 - `mac/`: the helper: `server.ts` (page, secret, requests), `disk.ts` (what the iPhone keeps in its keychain), `install.sh`. It runs the same store as the app; `src/store/web.ts` mirrors that store in the page
+- `demo/`: the practice remote: the real screens with a pretend TV. `npm run build:demo` makes `dist/demo`, published as a private artifact for ED to try changes on his phone
 - `__tests__/fake-tv.ts`: a pretend Fire TV over real TCP. It checks our key and signature with Node's own crypto, independently of our code
 
 ## Rules
