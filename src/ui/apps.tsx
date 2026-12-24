@@ -4,10 +4,11 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { TvApp } from '@/firetv/apps';
 
+import { brandCap } from './brand';
 import { Cap, Legend, type IconName } from './key';
 import { BRASS_CAP, COLOR, type Finish, type Metrics } from './theme';
 
-export const RECORD_HELP = 'Open the app on your TV with this remote, then tap Save app.';
+export const RECORD_HELP = 'Open an app on the TV, then tap Save app. Or pick one of these.';
 const PER_ROW = 3;
 const PER_PAGE = 2 * PER_ROW;
 
@@ -76,6 +77,7 @@ export function AppGrid(
                       label={`Open ${app.name}`}
                       hint="Hold to change or remove it"
                       text={app.name}
+                      brand={brandCap(app.id)}
                       onPress={() => p.onOpen(app)}
                       onLongPress={() => p.onEdit(app)}
                     />
@@ -96,7 +98,13 @@ export function AppGrid(
 
 /** Takes the grid's place while adding: the rest of the remote still works, to open the app. */
 export function RecordBar(
-  p: Common & { busy: boolean; onSave: () => void; onList: () => void; onCancel: () => void },
+  p: Common & {
+    busy: boolean;
+    onSave: () => void;
+    onList: () => void;
+    onShow: () => void;
+    onCancel: () => void;
+  },
 ) {
   const { u } = p.m;
   return (
@@ -104,8 +112,9 @@ export function RecordBar(
       <Text style={styles.help} maxFontSizeMultiplier={1.15}>
         {RECORD_HELP}
       </Text>
-      <View style={[styles.row, { columnGap: u(12), height: u(50), marginBottom: u(16) }]}>
+      <View style={[styles.row, { columnGap: u(9), height: u(50), marginBottom: u(16) }]}>
         <AppKey {...p} label="Cancel" text="Cancel" onPress={p.onCancel} />
+        <AppKey {...p} label="Add a favorite show" text="A show" onPress={p.onShow} />
         <AppKey
           {...p}
           label="My apps. Pick from everything on your TV"
@@ -132,6 +141,7 @@ function AppKey(
     text: string;
     icon?: IconName;
     brass?: boolean;
+    brand?: { background: string; wall: string } | null;
     disabled?: boolean;
     onPress: () => void;
     onLongPress?: () => void;
@@ -160,8 +170,8 @@ function AppKey(
           down={pressed}
           radius={u(15)}
           m={p.m}
-          background={p.brass ? BRASS_CAP : p.f.cap}
-          wall={p.brass ? '#4a2c0c' : undefined}
+          background={p.brass ? BRASS_CAP : (p.brand?.background ?? p.f.cap)}
+          wall={p.brass ? '#4a2c0c' : p.brand?.wall}
         >
           <View style={styles.name}>
             {p.icon && <Legend icon={p.icon} size={u(18)} lit={pressed} color={color} />}

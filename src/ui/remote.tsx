@@ -19,6 +19,7 @@ import {
   HAS_TIMER,
   ListPanel,
   SettingsPanel,
+  ShowPanel,
   SleepPanel,
   TalkPanel,
   TvPanel,
@@ -29,7 +30,7 @@ import { Ring } from './ring';
 import { Rocker } from './rocker';
 import { COLOR, FINISHES, gradient, RED_CAP, useMetrics } from './theme';
 
-type Open = null | 'tv' | 'talk' | 'list' | 'sleep' | 'settings' | { app: TvApp };
+type Open = null | 'tv' | 'talk' | 'list' | 'show' | 'sleep' | 'settings' | { app: TvApp };
 /** Longer than a double tap. */
 const SETTLE_MS = 500;
 /** What fits in the little display; the TV panel shows the rest. */
@@ -301,6 +302,7 @@ export function Remote() {
                 busy={saving}
                 onSave={() => settled(() => void saveCurrent())}
                 onList={() => settled(() => setOpen('list'))}
+                onShow={() => settled(() => setOpen('show'))}
                 onCancel={() => settled(() => record(false))}
               />
             ) : (
@@ -341,6 +343,7 @@ export function Remote() {
               onClose={close}
             />
           )}
+          {open === 'show' && <ShowPanel onPick={(app) => void add(app)} onClose={close} />}
           {open === 'tv' && <TvPanel onClose={close} />}
           {typeof open === 'object' && (
             <AppPanel key={open.app.id} app={open.app} onAdded={setAdded} onClose={close} />

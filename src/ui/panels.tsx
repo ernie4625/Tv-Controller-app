@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { guessName, idsFor, knownName, type TvApp } from '@/firetv/apps';
 import { explain } from '@/firetv/errors';
 import { SETTINGS, type SettingsPage } from '@/firetv/settings';
+import { findShow, nameIn, showFor } from '@/firetv/shows';
 import { understand, type Command } from '@/firetv/voice';
 import { tvStore, useTv } from '@/store';
 
@@ -382,11 +383,44 @@ export function SettingsPanel(p: { onPick: (page: SettingsPage) => void; onClose
   );
 }
 
+/** Turns a link shared from a streaming app on the phone into a button. */
+export function ShowPanel(p: { onPick: (show: TvApp) => void; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const show = findShow(text);
+  const next = () => {
+    if (show) p.onPick({ id: show.url, name: nameIn(text) });
+  };
+  return (
+    <Panel title="Add a favorite show" onClose={p.onClose}>
+      <Note>
+        On your iPhone, open the show in Netflix, YouTube, Prime Video, HBO Max, Paramount+, Disney+
+        or Hulu. Tap Share, then Copy Link, and paste it here.
+      </Note>
+      <Field
+        value={text}
+        onChangeText={setText}
+        placeholder="Paste the link"
+        accessibilityLabel="Link to the show"
+        returnKeyType="done"
+        onSubmitEditing={next}
+      />
+      <Problem
+        text={
+          text.trim() && !show ? 'That doesn’t look like a link to a show in these apps.' : null
+        }
+      />
+      {show && <Note>Found it. This one opens in {knownName(show.app)}.</Note>}
+      <Btn go title="Next" disabled={!show} onPress={next} />
+    </Panel>
+  );
+}
+
 /** Names a newly added app, or changes one already on the remote. */
 export function AppPanel(p: { app: TvApp; onAdded: (app: TvApp) => void; onClose: () => void }) {
   const s = useTv();
   const at = s.remote.apps.findIndex((a) => a.id === p.app.id);
-  const [name, setName] = useState(p.app.name || guessName(p.app.id));
+  const show = showFor(p.app.id);
+  const [name, setName] = useState(p.app.name || (show ? '' : guessName(p.app.id)));
   const { error, run } = useAction();
   const save = async () => {
     const saved = await run(async () => {
@@ -398,7 +432,10 @@ export function AppPanel(p: { app: TvApp; onAdded: (app: TvApp) => void; onClose
     p.onClose();
   };
   return (
-    <Panel title={at < 0 ? 'Name this app' : p.app.name} onClose={p.onClose}>
+    <Panel
+      title={at >= 0 ? p.app.name : show ? 'Name this show' : 'Name this app'}
+      onClose={p.onClose}
+    >
       <Field
         autoFocus={at < 0}
         selectTextOnFocus
@@ -406,6 +443,7 @@ export function AppPanel(p: { app: TvApp; onAdded: (app: TvApp) => void; onClose
         onChangeText={setName}
         maxLength={24}
         autoCapitalize="words"
+        placeholder={show ? 'Name of the show' : undefined}
         accessibilityLabel="Name on the button"
         returnKeyType="done"
         onSubmitEditing={() => void save()}
@@ -440,7 +478,11 @@ export function AppPanel(p: { app: TvApp; onAdded: (app: TvApp) => void; onClose
               p.onClose();
             }}
           />
-          <Note>Removing it here doesn’t delete it from the TV.</Note>
+          <Note>
+            {show
+              ? `Opens in ${knownName(show.app)}.`
+              : 'Removing it here doesn’t delete it from the TV.'}
+          </Note>
         </>
       )}
     </Panel>

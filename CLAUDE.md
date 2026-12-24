@@ -21,7 +21,7 @@ Not now: Roku and other TVs, Android, payments, App Store listing.
 | How it runs   | For now: a helper on ED's always-on Mac mini talks to the TV, and both iPhones open its page from the home screen. ED doesn't want the Apple Developer Program until selling is decided. The native iPhone app stays buildable |
 | Look          | Design A, "In Hand": a 3D metal remote, everything on one screen, panels open from the top. ED chose it                                                                                                                        |
 | App buttons   | Start with Netflix, Prime Video, YouTube, HBO Max, Paramount+. "Add app": open an app on the TV, tap Save app                                                                                                                  |
-| Logos         | No other company's logo or name in the app name, icon or artwork. Plain app names on launch buttons are fine                                                                                                                   |
+| Logos         | No other company's logo or name in the app name, icon or artwork. Plain app names on launch buttons, in each app's usual color, are fine                                                                                       |
 | Privacy       | Talks only to the TV on the home network. No accounts, analytics or tracking                                                                                                                                                   |
 
 ## Code map
@@ -65,6 +65,7 @@ Later, native app: Needs the Apple Developer Program ($99/yr, not enrolled as fa
 - [ ] Settings opens on the TV, and so do the direct pages (which ones the Cube has is a guess; a missing one opens the main page)
 - [ ] Netflix opens in one tap from inside another app. So do Prime Video, YouTube, HBO Max and Paramount+ (their IDs are best guesses)
 - [ ] Add app: open an app on the TV, tap Save app, and its new button opens it. Hold a button to rename, move or remove it
+- [ ] A show: share a show from its iPhone app, Copy Link, paste it under Add app › A show; the button opens that show. Try Netflix, YouTube and Prime Video first (how each app takes links is a best guess)
 - [ ] Holding an arrow scrolls and stops when you let go
 - [ ] The first press wakes a sleeping Cube
 - [ ] Connecting works while the iPhone is plugged into a computer

@@ -6,10 +6,10 @@ import { extname, join, relative, sep } from 'path';
 import qrcode from 'qrcode-generator';
 import { WebSocketServer, type WebSocket } from 'ws';
 
-import { isPackageName } from '../src/firetv/apps';
 import { CommandError, explain } from '../src/firetv/errors';
 import { KEY_CODES } from '../src/firetv/keys';
 import { SETTINGS } from '../src/firetv/settings';
+import { isButtonId } from '../src/firetv/shows';
 import type { TvStore } from '../src/store/tv';
 import {
   LATE_MS,
@@ -44,9 +44,9 @@ const app = (v: unknown) =>
   'id' in v &&
   'name' in v &&
   text(v.id, 200) &&
-  isPackageName(v.id) &&
+  isButtonId(v.id) &&
   text(v.name, 100);
-const id = (v: unknown) => text(v, 200) && isPackageName(v);
+const id = (v: unknown) => text(v, 200) && isButtonId(v);
 const none: ((v: unknown) => boolean)[] = [];
 
 /** What each request must carry. The page is ours, but whatever sent this may not be. */

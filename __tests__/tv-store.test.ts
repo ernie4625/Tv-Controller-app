@@ -506,4 +506,25 @@ describe('settings and sleep', () => {
     store.forget();
     await expect(store.setSleep(15)).rejects.toThrow('Connect your Fire TV first.');
   });
+
+  it('opens a favorite show in its app, or at least the app', async () => {
+    const netflix = { id: 'https://www.netflix.com/title/80057281', name: 'YouTube' };
+    await store.addApp(netflix);
+    expect(store.get().remote.apps.filter((a) => a.name === 'YouTube')).toHaveLength(2);
+    await store.launch(netflix);
+    expect(opened()[0]).toMatch(
+      /^am start -n com\.netflix\.ninja\/\.MainActivity .*netflix:\/\/title\/80057281 /,
+    );
+    const hbo = { id: 'https://play.hbomax.com/show/14f9834d-bc23', name: 'Show' };
+    await store.launch(hbo);
+    expect(opened()[1]).toBe(
+      "am start -a android.intent.action.VIEW -d 'https://play.hbomax.com/show/14f9834d-bc23' -p com.wbd.stream 2>&1",
+    );
+    missing = /netflix/;
+    await expect(store.launch(netflix)).rejects.toThrow("Netflix opened, but it didn't accept");
+    expect(inputs()).toHaveLength(1);
+    await expect(
+      store.launch({ id: "https://www.hulu.com/x';reboot'", name: 'x' }),
+    ).rejects.toThrow("can't be opened");
+  });
 });

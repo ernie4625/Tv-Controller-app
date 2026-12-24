@@ -387,3 +387,21 @@ it('obeys a spoken command after a pause, but waits for a button when typed', as
   await act(async () => fireEvent.press(screen.getByText('Do it')));
   await waitFor(() => expect(sent()).toHaveLength(4));
 });
+
+it('adds a favorite show from a shared link', async () => {
+  await link();
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText('Add an app'));
+  await act(() => new Promise((r) => setTimeout(r, 550)));
+  fireEvent.press(screen.getByText('A show'));
+  fireEvent.changeText(
+    screen.getByLabelText('Link to the show'),
+    'Check out "Bluey" on Disney+ https://www.disneyplus.com/series/bluey/1xy9TAOQ0M3r',
+  );
+  expect(screen.getByText(/opens in Disney\+/)).toBeTruthy();
+  fireEvent.press(screen.getByText('Next'));
+  await act(async () => fireEvent.press(screen.getByText('Add to remote')));
+  await act(() => new Promise((r) => setTimeout(r, 550)));
+  await act(async () => fireEvent.press(screen.getByLabelText('Open Bluey')));
+  await waitFor(() => expect(mockTv.commands.some((c) => c.includes('series/bluey'))).toBe(true));
+});

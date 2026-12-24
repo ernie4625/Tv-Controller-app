@@ -4,6 +4,7 @@ import { FireTv } from '@/firetv/fire-tv';
 import type { RemoteKey } from '@/firetv/keys';
 import { findTvs, isHomeAddress } from '@/firetv/scan';
 import type { SettingsPage } from '@/firetv/settings';
+import { showFor } from '@/firetv/shows';
 import type { ByteSocket } from '@/firetv/socket';
 
 import type { Phone } from './phone';
@@ -403,7 +404,11 @@ export function createTvStore(
      */
     async addApp(app: TvApp) {
       const name = app.name.trim().slice(0, MAX_NAME) || 'App';
-      const same = (a: TvApp) => a.id === app.id || a.name.toLowerCase() === name.toLowerCase();
+      // A show may share its name with an app without replacing it.
+      const isShow = (id: string) => showFor(id) !== null;
+      const same = (a: TvApp) =>
+        a.id === app.id ||
+        (a.name.toLowerCase() === name.toLowerCase() && isShow(a.id) === isShow(app.id));
       arrangeApps((apps) => {
         const at = apps.findIndex(same);
         if (at < 0) {

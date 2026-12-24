@@ -1,8 +1,16 @@
 import { AdbClient, type ConnectOptions } from './adb-client';
-import { buildAppList, idsFor, isPackageName, parseCurrentApp, type TvApp } from './apps';
+import {
+  buildAppList,
+  idsFor,
+  isPackageName,
+  knownName,
+  parseCurrentApp,
+  type TvApp,
+} from './apps';
 import { utf8 } from './bytes';
 import { CommandError } from './errors';
 import { KEY_CODES, type RemoteKey } from './keys';
+import { showFor, type Show } from './shows';
 import { MAIN_SETTINGS, SETTINGS, type SettingsPage } from './settings';
 
 /** Past this many waiting presses the TV is behind, and playing them all back later would surprise. */
@@ -78,6 +86,8 @@ export class FireTv {
 
   /** Opens the app and returns the ID that worked, since some apps go by more than one. */
   async launch(app: TvApp): Promise<string> {
+    const show = showFor(app.id);
+    if (show) return this.openShow(show, app);
     if (!isPackageName(app.id)) throw new CommandError("That app can't be opened.");
     return this.enqueue(async () => {
       for (const id of idsFor(app)) {
@@ -92,6 +102,21 @@ export class FireTv {
         `${app.name} didn't open. Hold its button to remove it, or add it again.`,
       );
     });
+  }
+
+  /** Hands the show's link to its app. If the app won't take it, the app itself opens instead. */
+  private async openShow(show: Show, app: TvApp): Promise<string> {
+    const name = knownName(show.app) ?? 'its app';
+    const opened = await this.enqueue(async () => {
+      for (const id of idsFor({ id: show.app, name })) {
+        const output = await this.client.shell(`am start ${showIntent(show.url, id)} 2>&1`, 15000);
+        if (!/error|exception|unable to resolve/i.test(output)) return true;
+      }
+      return false;
+    });
+    if (opened) return app.id;
+    await this.launch({ id: show.app, name });
+    throw new CommandError(`${name} opened, but it didn't accept the link to ${app.name}.`);
   }
 
   /** Opens a settings page, or the main one when this Fire TV doesn't have it. */
@@ -132,6 +157,15 @@ export class FireTv {
 }
 
 /** Single quotes stop the TV's shell from interpreting anything inside. */
+/** Netflix on Fire TV is reported to want its own form; the others take their web links. */
+function showIntent(url: string, packageName: string): string {
+  const view = '-a android.intent.action.VIEW -d';
+  const title = url.match(/^https:\/\/www\.netflix\.com\/title\/(\d+)$/)?.[1];
+  return title
+    ? `-n ${packageName}/.MainActivity ${view} netflix://title/${title} -f 0x10000020 -e amzn_deeplink_data ${title}`
+    : `${view} ${shellQuote(url)} -p ${packageName}`;
+}
+
 function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
