@@ -86,3 +86,17 @@ it.each([
   'Mute',
   'how are you',
 ])('waits for a tap on "%s"', (s) => expect(runsByItself(s, APPS)).toBe(false));
+
+it('finds names that start with "The" or "My", said with or without it', () => {
+  const office = { id: 'https://www.netflix.com/title/70136120', name: 'The Office' };
+  const videos = { id: 'org.example.videos', name: 'My Videos' };
+  const apps = [...DEFAULT_APPS, office, videos];
+  for (const s of ['Watch The Office', 'open office', 'Open the office on the TV']) {
+    expect(understand(s, apps)).toEqual({ do: 'open', app: office });
+    expect(runsByItself(s, apps)).toBe(true);
+  }
+  expect(understand('The Office', apps)).toEqual({ do: 'open', app: office });
+  expect(runsByItself('The Office', apps)).toBe(false);
+  expect(understand('open my videos', apps)).toEqual({ do: 'open', app: videos });
+  expect(runsByItself('open the', apps)).toBe(false);
+});

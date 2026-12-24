@@ -82,13 +82,15 @@ const squash = (name: string) =>
     .replace(/\+/g, 'plus')
     .replace(/[^a-z0-9]/g, '');
 
+/** Without the "the" or "my" in front, which people add and drop freely. */
+const bare = (name: string) => name.trim().replace(/^(the|my) (?=\S)/i, '');
+
 /** "hbo", "HBO Max" and "h b o max" all find HBO Max; an exact name beats the start of one. */
 function findApp(said: string, apps: readonly TvApp[]): TvApp | undefined {
-  const want = squash(said)
-    .replace(/^the(?=.{3})/, '')
-    .replace(/app$/, '');
+  const want = squash(bare(said).replace(/ app$/, ''));
   if (want.length < 2) return undefined;
-  const names = (a: TvApp) => [a.name, knownName(a.id) ?? ''].map(squash).filter(Boolean);
+  const names = (a: TvApp) =>
+    [a.name, bare(a.name), knownName(a.id) ?? ''].map(squash).filter(Boolean);
   return (
     apps.find((a) => names(a).includes(want)) ??
     apps.find((a) => names(a).some((n) => n.startsWith(want) && want.length >= 3)) ??
@@ -126,14 +128,12 @@ export function runsByItself(sentence: string, apps: readonly TvApp[]): boolean 
         /^(pause|(go|move|scroll) (up|down|left|right))\b/.test(text)
       );
     case 'open': {
-      const said = text
-        .match(OPENER)?.[1]
-        .replace(/^(the|my) /, '')
-        .replace(/ app$/, '');
+      const said = text.match(OPENER)?.[1].replace(/ app$/, '');
       if (!said) return false;
       // Whole words only: "open HBO" is HBO Max, but "open you" may not be YouTube.
-      const name = command.app.name.toLowerCase().replace(/^the /, '');
-      return squash(name) === squash(said) || name.startsWith(`${said} `) || name === `${said}+`;
+      const name = bare(command.app.name).toLowerCase();
+      const short = bare(said);
+      return squash(name) === squash(short) || name.startsWith(`${short} `) || name === `${short}+`;
     }
     case 'settings':
       return OPENER.test(text);
@@ -176,7 +176,7 @@ export function understand(sentence: string, apps: readonly TvApp[]): Command | 
   }
 
   const opened = text.match(OPENER);
-  const target = (opened?.[1] ?? text).replace(/^(the|my) /, '');
+  const target = bare(opened?.[1] ?? text);
   const page = PAGES.find(([p]) => p.test(target))?.[1];
   if (page) return { do: 'settings', page };
   const app = findApp(target, apps);
