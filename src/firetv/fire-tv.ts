@@ -110,7 +110,7 @@ export class FireTv {
     const opened = await this.enqueue(async () => {
       for (const id of idsFor({ id: show.app, name })) {
         const output = await this.client.shell(`am start ${showIntent(show.url, id)} 2>&1`, 15000);
-        if (!/error|exception|unable to resolve/i.test(output)) return true;
+        if (!refused(output)) return true;
       }
       return false;
     });
@@ -124,7 +124,7 @@ export class FireTv {
     await this.enqueue(async () => {
       for (const target of [SETTINGS[page].open, ...MAIN_SETTINGS]) {
         const output = await this.client.shell(`am start ${target} 2>&1`, 15000);
-        if (!/error|exception|unable to resolve/i.test(output)) return;
+        if (!refused(output)) return;
       }
       throw new CommandError("Settings didn't open. Press Home, then go to Settings on the TV.");
     });
@@ -157,6 +157,10 @@ export class FireTv {
 }
 
 /** Single quotes stop the TV's shell from interpreting anything inside. */
+/** `am start` repeats the link before its answer, so only lines that begin as errors count. */
+const refused = (output: string) =>
+  /^\s*(error|exception|security ?exception|java\.|android\.)/im.test(output);
+
 /** Netflix on Fire TV is reported to want its own form; the others take their web links. */
 function showIntent(url: string, packageName: string): string {
   const view = '-a android.intent.action.VIEW -d';

@@ -329,3 +329,15 @@ it('finds the Mac’s home address, not a VPN or virtual one', () => {
   ).toBe('192.168.1.9');
   expect(homeAddress({ en0: at('169.254.3.3') })).toBeNull();
 });
+
+it('ignores damaged saved files', async () => {
+  const good = { finish: 'graphite', apps: [{ id: 'com.example.app', name: 'App' }] };
+  await disk.saveRemote(good);
+  expect(await disk.loadRemote()).toEqual(good);
+  for (const text of ['{}', '[]', '7', '{"finish":"a","apps":[null]}', '{"fin']) {
+    writeFileSync(join(folder, 'data', 'remote.json'), text);
+    writeFileSync(join(folder, 'data', 'tv.json'), text);
+    expect(await disk.loadRemote()).toBeNull();
+    expect(await disk.load()).toBeNull();
+  }
+});

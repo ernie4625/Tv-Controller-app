@@ -8,6 +8,7 @@ import { openNativeSocket } from '@/firetv/native-socket';
 import { isHomeAddress } from '@/firetv/scan';
 import type { OpenSocket } from '@/firetv/socket';
 
+import { readRemote, readTv } from './saved';
 import type { RemoteSetup, SavedTv } from './tv';
 
 /** Everything the TV store needs from the iPhone, in one place so tests can replace it. */
@@ -66,41 +67,13 @@ export const phone: Phone = {
     return key;
   },
 
-  async load() {
-    try {
-      const raw = await AsyncStorage.getItem(TV_NAME);
-      const tv = raw ? (JSON.parse(raw) as SavedTv) : null;
-      return tv &&
-        typeof tv.ip === 'string' &&
-        typeof tv.serial === 'string' &&
-        typeof tv.network === 'string' &&
-        Array.isArray(tv.apps)
-        ? tv
-        : null;
-    } catch {
-      return null;
-    }
-  },
+  load: async () => readTv(await AsyncStorage.getItem(TV_NAME).catch(() => null)),
 
   async save(tv) {
     if (tv) await AsyncStorage.setItem(TV_NAME, JSON.stringify(tv));
     else await AsyncStorage.removeItem(TV_NAME);
   },
 
-  async loadRemote() {
-    try {
-      const raw = await AsyncStorage.getItem(REMOTE_NAME);
-      const setup = raw ? (JSON.parse(raw) as RemoteSetup) : null;
-      return setup &&
-        typeof setup.finish === 'string' &&
-        Array.isArray(setup.apps) &&
-        setup.apps.every((a) => typeof a?.id === 'string' && typeof a.name === 'string')
-        ? setup
-        : null;
-    } catch {
-      return null;
-    }
-  },
-
+  loadRemote: async () => readRemote(await AsyncStorage.getItem(REMOTE_NAME).catch(() => null)),
   saveRemote: (setup) => AsyncStorage.setItem(REMOTE_NAME, JSON.stringify(setup)),
 };

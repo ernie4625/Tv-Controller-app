@@ -8,6 +8,7 @@ import { loadAdbKey } from '../src/firetv/adb-key';
 import { isHomeAddress } from '../src/firetv/scan';
 import type { OpenSocket } from '../src/firetv/socket';
 import type { Phone } from '../src/store/phone';
+import { readRemote, readTv } from '../src/store/saved';
 
 /** Node's own sockets, in the shape the TV code expects. */
 export const openNodeSocket: OpenSocket = (host, port, timeoutMs) =>
@@ -72,13 +73,6 @@ export function createDisk(folder: string): Phone & { secret: string } {
     writeFileSync(temp, text, { mode: 0o600 });
     renameSync(temp, join(folder, name));
   };
-  const parse = async <T>(name: string) => {
-    try {
-      return JSON.parse(read(name) ?? 'null') as T | null;
-    } catch {
-      return null;
-    }
-  };
 
   let secret = read('secret')?.trim() ?? '';
   if (!/^[\w-]{22}$/.test(secret)) {
@@ -104,12 +98,12 @@ export function createDisk(folder: string): Phone & { secret: string } {
       write('key.pem', pem);
       return loadAdbKey(pem, random);
     },
-    load: () => parse('tv.json'),
+    load: async () => readTv(read('tv.json')),
     async save(tv) {
       if (tv) write('tv.json', JSON.stringify(tv));
       else rmSync(join(folder, 'tv.json'), { force: true });
     },
-    loadRemote: () => parse('remote.json'),
+    loadRemote: async () => readRemote(read('remote.json')),
     saveRemote: async (setup) => write('remote.json', JSON.stringify(setup)),
   };
 }

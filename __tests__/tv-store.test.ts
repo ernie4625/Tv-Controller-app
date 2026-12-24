@@ -70,7 +70,10 @@ beforeEach(async () => {
   tv = await startFakeTv((c) => {
     if (c.startsWith('settings')) return Buffer.from(tvName).toString('latin1');
     if (c.startsWith('am start')) {
-      return missing.test(c) ? 'Error: Activity not started, unable to resolve Intent' : 'Starting';
+      const echo = `Starting: Intent { ${c.slice(9)} }\n`;
+      return missing.test(c)
+        ? `${echo}Error: Activity not started, unable to resolve Intent\n`
+        : echo;
     }
     if (c.startsWith('dumpsys window')) return screen;
     if (c.startsWith('getprop')) return `${serial}\n`;
@@ -520,6 +523,10 @@ describe('settings and sleep', () => {
     expect(opened()[1]).toBe(
       "am start -a android.intent.action.VIEW -d 'https://play.hbomax.com/show/14f9834d-bc23' -p com.wbd.stream 2>&1",
     );
+    // The TV repeats the link, and a title may contain a word that sounds like a failure.
+    const error = { id: 'https://www.hulu.com/series/trial-and-error-1', name: 'Trial & Error' };
+    await expect(store.launch(error)).resolves.not.toThrow();
+    expect(inputs()).toHaveLength(0);
     missing = /netflix/;
     await expect(store.launch(netflix)).rejects.toThrow("Netflix opened, but it didn't accept");
     expect(inputs()).toHaveLength(1);

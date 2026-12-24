@@ -405,3 +405,20 @@ it('adds a favorite show from a shared link', async () => {
   await act(async () => fireEvent.press(screen.getByLabelText('Open Bluey')));
   await waitFor(() => expect(mockTv.commands.some((c) => c.includes('series/bluey'))).toBe(true));
 });
+
+it('never runs text as a command once it is being typed on the TV', async () => {
+  await link();
+  render(<Remote />);
+  fireEvent.press(screen.getByLabelText('Talk or type'));
+  let done = () => {};
+  const typing = jest
+    .spyOn(tvStore, 'typeText')
+    .mockImplementation(() => new Promise<void>((r) => (done = r)));
+  fireEvent.changeText(screen.getByLabelText('What to do, or text for the TV'), 'Volume up');
+  fireEvent.press(screen.getByText('Type on TV'));
+  await act(() => new Promise((r) => setTimeout(r, 1500)));
+  expect(typing).toHaveBeenCalledWith('Volume up');
+  expect(sent()).toEqual([]);
+  await act(async () => done());
+  typing.mockRestore();
+});

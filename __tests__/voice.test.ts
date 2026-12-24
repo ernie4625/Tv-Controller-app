@@ -1,5 +1,5 @@
 import { DEFAULT_APPS } from '@/firetv/apps';
-import { understand } from '@/firetv/voice';
+import { runsByItself, understand } from '@/firetv/voice';
 
 const APPS = [...DEFAULT_APPS, { id: 'org.example.kids', name: 'Home Videos' }];
 const said = (s: string) => {
@@ -56,3 +56,33 @@ it.each([
   'play Moana',
   'volume up 0',
 ])('does nothing for "%s"', (sentence) => expect(understand(sentence, APPS)).toBeNull());
+
+it.each([
+  'Open Netflix.',
+  'open HBO',
+  'Open Paramount on the TV please',
+  'volume up',
+  'turn it down by five',
+  'Pause',
+  'go down 3',
+  'sleep in 30 minutes',
+  'cancel the timer',
+  'open Wi-Fi settings',
+])('runs "%s" after a pause', (s) => expect(runsByItself(s, APPS)).toBe(true));
+
+it.each([
+  'Sleep',
+  'Turn off',
+  'Turn off the TV',
+  'Search for the',
+  'You',
+  'open you',
+  'Netflix',
+  'Home',
+  'Up',
+  'Play',
+  'Stop',
+  'Go back',
+  'Mute',
+  'how are you',
+])('waits for a tap on "%s"', (s) => expect(runsByItself(s, APPS)).toBe(false));

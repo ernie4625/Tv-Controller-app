@@ -5,7 +5,7 @@ import { guessName, idsFor, knownName, type TvApp } from '@/firetv/apps';
 import { explain } from '@/firetv/errors';
 import { SETTINGS, type SettingsPage } from '@/firetv/settings';
 import { findShow, nameIn, showFor } from '@/firetv/shows';
-import { understand, type Command } from '@/firetv/voice';
+import { runsByItself, understand, type Command } from '@/firetv/voice';
 import { tvStore, useTv } from '@/store';
 
 import { Btn, Field, Heading, Note, Panel, Problem, Row } from './panel';
@@ -54,7 +54,8 @@ export function TalkPanel(p: { onCommand: (command: Command) => void; onClose: (
   const [typedByHand, setTypedByHand] = useState(false);
   const [lost, setLost] = useState(false);
   const { busy, error, run } = useAction();
-  const command = understand(text, [...s.remote.apps, ...(s.tv?.apps ?? [])]);
+  const apps = [...s.remote.apps, ...(s.tv?.apps ?? [])];
+  const command = understand(text, apps);
 
   const obey = () => {
     if (!command) {
@@ -65,7 +66,7 @@ export function TalkPanel(p: { onCommand: (command: Command) => void; onClose: (
     p.onCommand(command);
   };
   const onPause = useEffectEvent(obey);
-  const spoken = text !== '' && !typedByHand && command !== null;
+  const spoken = !typedByHand && runsByItself(text, apps);
   useEffect(() => {
     if (!spoken) return;
     const timer = setTimeout(() => onPause(), SPOKEN_PAUSE_MS);
@@ -80,6 +81,8 @@ export function TalkPanel(p: { onCommand: (command: Command) => void; onClose: (
   };
   const send = async () => {
     if (!text || busy) return;
+    // This is text for the TV now, so it must not also run as a command.
+    setTypedByHand(true);
     if (await run(() => tvStore.typeText(plain(text)))) change('');
   };
   return (
@@ -107,7 +110,8 @@ export function TalkPanel(p: { onCommand: (command: Command) => void; onClose: (
       <Problem text={error ?? (lost ? 'I don’t know that one yet.' : null)} />
       <Note>
         To talk, tap the microphone on your iPhone’s keyboard. Try “open Netflix”, “volume up five”,
-        “pause”, “go home” or “sleep in 30 minutes”.
+        “pause” or “sleep in 30 minutes”, and it happens when you stop talking. If it doesn’t, tap
+        Do it.
       </Note>
       <Row>
         <Btn grow title="Delete on TV" onPress={() => void run(() => tvStore.press('backspace'))} />

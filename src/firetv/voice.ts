@@ -96,22 +96,61 @@ function findApp(said: string, apps: readonly TvApp[]): TvApp | undefined {
   );
 }
 
-/** Understands a short command, or returns null. `apps` are searched in order. */
-export function understand(sentence: string, apps: readonly TvApp[]): Command | null {
-  const plain = sentence
+const OPENER = /^(?:open|launch|start|go to|put on|switch to|watch|play)(?: up)? (.+)$/;
+
+/** Drops capitals, punctuation, courtesy and "on the TV". */
+const tidy = (sentence: string) =>
+  sentence
     .toLowerCase()
     .replace(/[’']/g, '')
     .replace(/[^a-z0-9+]+/g, ' ')
     .trim()
     .replace(/^((hey|ok|okay|please|can you|could you|would you|alexa|couchpilot) )+/, '')
-    .replace(/ (please|now|for me)$/, '');
+    .replace(/ (please|now|for me)$/, '')
+    .replace(/ (on )?(the |my )?(tv|television|fire tv)$/, '')
+    .replace(/^turn the tv /, 'turn ');
+
+/**
+ * Whether a command may run after a pause, without a tap. Someone may only be drawing breath
+ * ("Sleep... in 30 minutes") or saying a title for the search box ("Home... Alone"), so this
+ * takes only sentences that are complete and easy to undo.
+ */
+export function runsByItself(sentence: string, apps: readonly TvApp[]): boolean {
+  const command = understand(sentence, apps);
+  const text = tidy(sentence);
+  switch (command?.do) {
+    case 'press':
+      return (
+        command.key === 'volumeUp' ||
+        command.key === 'volumeDown' ||
+        /^(pause|(go|move|scroll) (up|down|left|right))\b/.test(text)
+      );
+    case 'open': {
+      const said = text
+        .match(OPENER)?.[1]
+        .replace(/^(the|my) /, '')
+        .replace(/ app$/, '');
+      if (!said) return false;
+      // Whole words only: "open HBO" is HBO Max, but "open you" may not be YouTube.
+      const name = command.app.name.toLowerCase().replace(/^the /, '');
+      return squash(name) === squash(said) || name.startsWith(`${said} `) || name === `${said}+`;
+    }
+    case 'settings':
+      return OPENER.test(text);
+    case 'sleep':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Understands a short command, or returns null. `apps` are searched in order. */
+export function understand(sentence: string, apps: readonly TvApp[]): Command | null {
   // Text for the TV keeps its own spelling.
   const typed = sentence.trim().match(/^(?:please )?(?:search(?: for)?|type|look for)\s+(.+)$/i);
   if (typed) return { do: 'type', text: typed[1].replace(/[.!?]$/, '') };
 
-  const text = plain
-    .replace(/ (on )?(the |my )?(tv|television|fire tv)$/, '')
-    .replace(/^turn the tv /, 'turn ');
+  const text = tidy(sentence);
   if (/^(cancel|stop|turn off)( the)?( sleep)? timer$/.test(text))
     return { do: 'sleep', minutes: null };
   const timed = text.match(
@@ -136,9 +175,7 @@ export function understand(sentence: string, apps: readonly TvApp[]): Command | 
     }
   }
 
-  const opened = text.match(
-    /^(?:open|launch|start|go to|put on|switch to|watch|play)(?: up)? (.+)$/,
-  );
+  const opened = text.match(OPENER);
   const target = (opened?.[1] ?? text).replace(/^(the|my) /, '');
   const page = PAGES.find(([p]) => p.test(target))?.[1];
   if (page) return { do: 'settings', page };
