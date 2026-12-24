@@ -131,7 +131,7 @@ it('adds from the list, then renames and removes', async () => {
   render(<Remote />);
   fireEvent.press(screen.getByLabelText('Add an app'));
   await settle();
-  fireEvent.press(screen.getByText('List'));
+  fireEvent.press(screen.getByText('My apps'));
   expect(screen.queryAllByText('Netflix')).toHaveLength(0); // Already on the remote.
   fireEvent.press(await screen.findByText('Hulu'));
   fireEvent(await screen.findByLabelText('Open Hulu'), 'longPress');
@@ -266,7 +266,7 @@ it('list says loading before it has loaded', async () => {
   render(<Remote />);
   fireEvent.press(screen.getByLabelText('Add an app'));
   await settle();
-  fireEvent.press(screen.getByText('List'));
+  fireEvent.press(screen.getByText('My apps'));
   expect(screen.queryByText(/Nothing more to add/)).toBeNull();
 });
 it('hold: slow TV sends no backlog; drop stops', async () => {

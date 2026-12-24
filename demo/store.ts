@@ -13,6 +13,9 @@ const TV: SavedTv = {
     { id: 'com.hulu.plus', name: 'Hulu' },
     { id: 'com.spotify.tv.android', name: 'Spotify' },
     { id: 'org.example.kidsgames', name: 'Kidsgames' },
+    { id: 'org.example.homevideos', name: 'Homevideos' },
+    { id: 'org.example.weather', name: 'Weather' },
+    { id: 'org.example.radio', name: 'Radio' },
   ],
 };
 /** What "Save app" finds on the TV, one after the other. The last needs a name from the user. */

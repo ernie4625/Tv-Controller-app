@@ -108,9 +108,8 @@ export function RecordBar(
         <AppKey {...p} label="Cancel" text="Cancel" onPress={p.onCancel} />
         <AppKey
           {...p}
-          label="Pick from a list instead"
-          text="List"
-          icon="format-list-bulleted"
+          label="My apps. Pick from everything on your TV"
+          text="My apps"
           onPress={p.onList}
         />
         <AppKey

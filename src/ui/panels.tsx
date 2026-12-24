@@ -239,16 +239,22 @@ export function ListPanel(p: { onPick: (app: TvApp) => void; onClose: () => void
   }, []);
   const here = new Set(s.remote.apps.flatMap(idsFor));
   const apps = (s.tv?.apps ?? []).filter((a) => !here.has(a.id));
+  const own = apps.filter((a) => !knownName(a.id));
+  const known = apps.filter((a) => knownName(a.id));
+  const row = (a: TvApp) => (
+    <Btn
+      key={a.id}
+      title={a.name}
+      detail={knownName(a.id) ? undefined : a.id}
+      onPress={() => p.onPick(a)}
+    />
+  );
   return (
-    <Panel title="Apps on your TV" onClose={p.onClose}>
-      {apps.map((a) => (
-        <Btn
-          key={a.id}
-          title={a.name}
-          detail={knownName(a.id) ? undefined : a.id}
-          onPress={() => p.onPick(a)}
-        />
-      ))}
+    <Panel title="Add one of your apps" onClose={p.onClose}>
+      {own.length > 0 && <Heading>Your own apps</Heading>}
+      {own.map(row)}
+      {known.length > 0 && <Heading>Streaming apps</Heading>}
+      {known.map(row)}
       <Problem text={error} />
       {busy ? (
         <Note>Reading the apps on your TV…</Note>
@@ -256,7 +262,7 @@ export function ListPanel(p: { onPick: (app: TvApp) => void; onClose: () => void
         !error && (
           <Note>
             {apps.length
-              ? 'Some names are guesses. You can name an app after picking it.'
+              ? 'Pick any app to give it a button. Some names are guesses; you can type your own next.'
               : 'Nothing more to add. If an app is missing, open it on the TV and tap Save app instead.'}
           </Note>
         )
