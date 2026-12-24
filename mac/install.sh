@@ -63,6 +63,7 @@ if sudo launchctl bootout "system/$LABEL" 2>/dev/null; then sleep 2; fi
 rm -rf "$APP/web"
 cp -R "$HERE/web" "$APP/web"
 cp "$HERE/couchpilot.js" "$APP/couchpilot.js"
+rm -f "$APP/error.log"
 
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 # A system service that runs as you, not as root. macOS lets services reach the home network
@@ -96,11 +97,19 @@ for _ in $(seq 1 20); do
     echo
     echo "CouchPilot is running. A page with a code for your iPhones is opening now."
     echo "To see that page again later: http://localhost:$PORT/setup"
+    echo "CouchPilot keeps this Mac from sleeping when idle. The screen can still turn off."
+    if fdesetup status 2>/dev/null | grep -q "FileVault is On"; then
+      echo "This Mac's disk is encrypted (FileVault). After a restart or power cut, type your password"
+      echo "on the Mac once; the remote works again after that."
+    fi
     open "http://localhost:$PORT/setup"
     exit 0
   fi
   sleep 1
 done
 echo
+if tail -n 20 "$APP/error.log" 2>/dev/null | grep -q EADDRINUSE; then
+  stop "Another program on this Mac is using CouchPilot's place (port $PORT). Restart the Mac and run this again."
+fi
 tail -n 5 "$APP/error.log" 2>/dev/null || true
-stop "CouchPilot was installed but isn't answering. Send me the lines above."
+stop "CouchPilot was installed but isn't answering. Take a photo of this window and show it to Claude."

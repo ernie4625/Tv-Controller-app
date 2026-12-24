@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'fs';
 import { get } from 'http';
+import { connect, createServer } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { WebSocket as NodeSocket } from 'ws';
@@ -18,6 +19,7 @@ let disk: ReturnType<typeof createDisk>;
 let onMac: TvStore;
 let server: ReturnType<typeof createRemoteServer>;
 let phones: TvStore[];
+let heartbeatMs: number | undefined;
 
 const phone = (secret = disk.secret) => {
   const store = createWebStore(
@@ -48,7 +50,8 @@ const start = async (at = 0) => {
     store: onMac,
     secret: disk.secret,
     web: join(folder, 'web'),
-    name: 'Mac-mini.local',
+    name: () => 'Mac-mini.local',
+    heartbeatMs,
   });
   await server.listen(at, '127.0.0.1');
 };
@@ -59,6 +62,7 @@ beforeEach(async () => {
   writeFileSync(join(folder, 'web/index.html'), '<link href="/manifest.json">');
   writeFileSync(join(folder, 'web/app.js'), 'hi');
   phones = [];
+  heartbeatMs = undefined;
   tv = await startFakeTv((c) => {
     if (c.startsWith('settings')) return 'Living Room\n';
     if (c.startsWith('getprop')) return 'CUBE1\n';
@@ -128,7 +132,9 @@ it('refuses a wrong or missing secret, and says to scan again', async () => {
 
   const code = await new Promise((resolve) => {
     const s = new NodeSocket(`ws://127.0.0.1:${server.port()}/ws`);
-    s.on('open', () => s.send(JSON.stringify({ id: 1, method: 'press', args: ['power'] })));
+    s.on('open', () =>
+      s.send(JSON.stringify({ id: 1, method: 'press', args: ['power'], at: Date.now() })),
+    );
     s.on('message', () => resolve('answered'));
     s.on('close', resolve);
   });
@@ -156,13 +162,24 @@ it('drops anyone sending something unexpected', async () => {
       const s = new NodeSocket(`ws://127.0.0.1:${server.port()}/ws`);
       s.on('open', () => {
         s.send(JSON.stringify({ hello: disk.secret }));
-        s.send(JSON.stringify(m));
+        s.send(JSON.stringify(m && { at: Date.now(), ...m }));
       });
       s.on('close', resolve);
     });
     expect(code).toBe(1008);
   }
   expect(tv.commands).toEqual([]);
+});
+
+it('says nothing went wrong when the phone is put away mid-press', async () => {
+  const p = phone();
+  await p.resume();
+  await p.connect(IP);
+  const pressed = p.press('up').catch((e: Error) => e.message);
+  p.pause();
+  expect(await pressed).toBe('');
+  await p.resume();
+  expect(p.get()).toMatchObject({ status: 'connected', error: null });
 });
 
 it('comes back by itself after the Mac restarts', async () => {
@@ -178,6 +195,48 @@ it('comes back by itself after the Mac restarts', async () => {
   await p.press('up');
 });
 
+it('notices a Mac that went silent, and drops presses that would come too late', async () => {
+  // A relay that can stop passing anything on, like a Mac that fell asleep.
+  let asleep = false;
+  const wakes: (() => void)[] = [];
+  const relay = createServer((a) => {
+    const b = connect(server.port(), '127.0.0.1');
+    const held: (() => void)[] = [];
+    const pass = (go: () => void) => void (asleep ? held.push(go) : go());
+    wakes.push(() => held.forEach((go) => go()));
+    a.on('data', (d) => pass(() => b.write(d))).on('error', () => b.destroy());
+    b.on('data', (d) => pass(() => a.write(d))).on('error', () => a.destroy());
+    a.on('close', () => pass(() => b.end()));
+  });
+  await new Promise<void>((r) => relay.listen(0, '127.0.0.1', r));
+  const { port } = relay.address() as { port: number };
+  const p = createWebStore(
+    {
+      secret: disk.secret,
+      open: () => new NodeSocket(`ws://127.0.0.1:${port}/ws`) as unknown as WebSocket,
+    },
+    [20],
+    100,
+    1800,
+  );
+  phones.push(p);
+  await p.resume();
+  await p.connect(IP);
+  await new Promise((r) => setTimeout(r, 350));
+  expect(p.get().status).toBe('connected');
+  asleep = true;
+  await expect(p.press('up')).rejects.toThrow("Can't reach CouchPilot");
+  await until(() => p.get().status === 'error');
+  await expect(p.press('power')).rejects.toThrow("Can't reach CouchPilot");
+  await new Promise((r) => setTimeout(r, 1500));
+  asleep = false;
+  wakes.forEach((w) => w());
+  await until(() => p.get().status === 'connected');
+  expect(inputs()).toEqual([]);
+  p.pause();
+  await new Promise((r) => relay.close(r));
+});
+
 it('shows the secret only on the Mac itself', async () => {
   const own = await fetchPage('/setup', { Host: 'localhost:8055' });
   expect(own.body).toContain(`http://Mac-mini.local:${server.port()}/?k=${disk.secret}`);
@@ -186,6 +245,43 @@ it('shows the secret only on the Mac itself', async () => {
     expect((await fetchPage(path)).body).not.toContain(disk.secret);
   }
   expect((await fetchPage(`/manifest.json?k=${disk.secret}`)).body).toContain(disk.secret);
+});
+
+it('answers only to its own names, not a website pointing at it', async () => {
+  expect((await fetchPage('/', { Host: 'evil.com:8055' })).status).toBe(403);
+  for (const Host of ['mac-mini.local:8055', '192.168.1.9:8055', '[fe80::1]:8055']) {
+    expect((await fetchPage('/', { Host })).status).toBe(200);
+  }
+  const at = `ws://127.0.0.1:${server.port()}/ws`;
+  const s = new NodeSocket(at, { origin: 'http://evil.com', headers: { Host: 'evil.com' } });
+  expect(await new Promise((r) => s.on('open', () => r('in')).on('error', () => r('out')))).toBe(
+    'out',
+  );
+});
+
+it('lets a phone in while strangers hold connections open', async () => {
+  const strangers = Array.from(
+    { length: 45 },
+    () => new NodeSocket(`ws://127.0.0.1:${server.port()}/ws`),
+  );
+  strangers.forEach((s) => s.on('error', () => {}));
+  await until(() => strangers.every((s) => s.readyState !== NodeSocket.CONNECTING));
+  const p = phone();
+  await p.resume();
+  expect(p.get()).toMatchObject({ ready: true, error: null });
+  strangers.forEach((s) => s.terminate());
+});
+
+it('forgets a phone that vanished, and keeps one that is there', async () => {
+  await server.close();
+  heartbeatMs = 100;
+  await start();
+  const p = phone();
+  await p.resume();
+  const gone = new NodeSocket(`ws://127.0.0.1:${server.port()}/ws`, { autoPong: false });
+  gone.on('open', () => gone.send(JSON.stringify({ hello: disk.secret })));
+  await new Promise((r) => gone.on('close', r));
+  expect(p.get().error).toBeNull();
 });
 
 it('serves only the built page', async () => {

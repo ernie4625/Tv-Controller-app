@@ -1,15 +1,23 @@
 import { timingSafeEqual, createHash } from 'crypto';
-import { existsSync, readFileSync, statSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
-import { extname, join, normalize, sep } from 'path';
+import { isIP } from 'net';
+import { extname, join, relative, sep } from 'path';
 import qrcode from 'qrcode-generator';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import { isPackageName } from '../src/firetv/apps';
-import { explain } from '../src/firetv/errors';
+import { CommandError, explain } from '../src/firetv/errors';
 import { KEY_CODES } from '../src/firetv/keys';
 import type { TvStore } from '../src/store/tv';
-import { METHODS, REFUSED, type FromMac, type Method } from '../src/store/web-protocol';
+import {
+  LATE_MS,
+  METHODS,
+  REFUSED,
+  type Ask,
+  type FromMac,
+  type Method,
+} from '../src/store/web-protocol';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -20,7 +28,10 @@ const TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.ttf': 'font/ttf',
 };
+/** Remotes open at once, and connections that haven't shown the secret yet. */
 const MAX_PAGES = 20;
+const IDLE_MS = 15000;
+const HEARTBEAT_MS = 30000;
 const HELLO_MS = 5000;
 /** With nobody using it for this long, the TV link may have died unnoticed. */
 const STALE_MS = 60000;
@@ -56,15 +67,13 @@ const ARGS: Record<Method, ((v: unknown) => boolean)[]> = {
   setFinish: [(v) => text(v, 20)],
 };
 
-type Request = { id: number; method: Method; args: unknown[] };
-function parseRequest(m: unknown): Request | null {
+function parseRequest(m: unknown): Ask | null {
   if (typeof m !== 'object' || m === null) return null;
-  const { id, method, args } = m as Partial<Request>;
+  const { id, method, args, at } = m as Partial<Ask>;
+  if (!Number.isFinite(at)) return null;
   if (!Number.isSafeInteger(id) || !METHODS.includes(method!) || !Array.isArray(args)) return null;
   const checks = ARGS[method!];
-  return args.length === checks.length && checks.every((ok, i) => ok(args[i]))
-    ? (m as Request)
-    : null;
+  return args.length === checks.length && checks.every((ok, i) => ok(args[i])) ? (m as Ask) : null;
 }
 
 export type ServerOptions = {
@@ -73,27 +82,80 @@ export type ServerOptions = {
   /** The folder with the built page. */
   web: string;
   /** This Mac's name on the home network, such as "Mac-mini.local". */
-  name: string;
+  name: () => string;
+  heartbeatMs?: number;
 };
 
-export function createRemoteServer({ store, secret, web, name }: ServerOptions) {
+/** The built page, read once, so that many requests at once share a single copy. */
+function loadFiles(web: string) {
+  const files = new Map<string, { type: string; body: Buffer }>();
+  for (const f of readdirSync(web, { recursive: true, withFileTypes: true })) {
+    const full = join(f.parentPath, f.name);
+    const type = TYPES[extname(full)];
+    if (f.isFile() && type) {
+      files.set(encodeURI(`/${relative(web, full).split(sep).join('/')}`), {
+        type,
+        body: readFileSync(full),
+      });
+    }
+  }
+  return files;
+}
+
+const hostOf = (req: IncomingMessage) =>
+  (req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
+
+/** Makes room by dropping the longest-open connection, so nobody can lock a new phone out. */
+function makeRoom(open: Set<WebSocket>) {
+  const [oldest] = open;
+  if (open.size >= MAX_PAGES) {
+    open.delete(oldest);
+    oldest.terminate();
+  }
+}
+
+export function createRemoteServer({
+  store,
+  secret,
+  web,
+  name,
+  heartbeatMs = HEARTBEAT_MS,
+}: ServerOptions) {
   const digest = (s: string) => createHash('sha256').update(s).digest();
   const isSecret = (s: unknown) =>
     typeof s === 'string' && timingSafeEqual(digest(s), digest(secret));
 
+  const files = loadFiles(web);
+  const index = readFileSync(join(web, 'index.html'), 'utf8');
+  /** A website can point its own name at this Mac, but not a home name or a bare address. */
+  const isOurs = (req: IncomingMessage) => {
+    const host = hostOf(req);
+    return (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host === name().toLowerCase() ||
+      isIP(host.replace(/^\[|\]$/g, '')) > 0
+    );
+  };
+
   const pages = new Set<WebSocket>();
+  const waiting = new Set<WebSocket>();
+  const alive = new WeakSet<WebSocket>();
   let lastUse = Date.now();
   const send = (page: WebSocket, m: FromMac) => {
     if (page.readyState === page.OPEN) page.send(JSON.stringify(m));
   };
   const stopWatching = store.subscribe(() => {
     const state = store.get();
-    pages.forEach((p) => send(p, { state }));
+    pages.forEach((p) => send(p, { state, now: Date.now() }));
   });
 
-  const answer = async (page: WebSocket, r: Request) => {
+  const answer = async (page: WebSocket, r: Ask) => {
     lastUse = Date.now();
     try {
+      if (['press', 'launch', 'typeText'].includes(r.method) && Date.now() - r.at > LATE_MS) {
+        throw new CommandError('That took too long to reach your Mac, so it was skipped.');
+      }
       const run = store[r.method] as (...a: unknown[]) => unknown;
       const result = await run(...r.args);
       send(page, { id: r.id, result });
@@ -113,13 +175,19 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 8192 });
   sockets.on('connection', (page) => {
-    const late = setTimeout(() => page.close(REFUSED), HELLO_MS);
+    makeRoom(waiting);
+    waiting.add(page);
+    alive.add(page);
+    page.on('pong', () => alive.add(page));
+    const late = setTimeout(() => page.terminate(), HELLO_MS);
     page.on('error', () => page.terminate());
     page.on('close', () => {
       clearTimeout(late);
       pages.delete(page);
+      waiting.delete(page);
     });
     page.on('message', (data) => {
+      if (page.readyState !== page.OPEN) return;
       let m: unknown;
       try {
         m = JSON.parse(data.toString());
@@ -128,14 +196,20 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
         return;
       }
       if (!pages.has(page)) {
-        clearTimeout(late);
         if (!isSecret((m as { hello?: unknown } | null)?.hello)) {
           page.close(REFUSED);
           return;
         }
+        clearTimeout(late);
+        waiting.delete(page);
+        makeRoom(pages);
         pages.add(page);
-        send(page, { state: store.get() });
+        send(page, { state: store.get(), now: Date.now() });
         wake();
+        return;
+      }
+      if (typeof m === 'object' && m !== null && 'ping' in m) {
+        send(page, { pong: true, now: Date.now() });
         return;
       }
       const request = parseRequest(m);
@@ -143,6 +217,14 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
       else page.close(1008);
     });
   });
+
+  // A phone that left without a word would otherwise count as open forever.
+  const heartbeat = setInterval(() => {
+    pages.forEach((page) => {
+      if (alive.delete(page)) page.ping();
+      else page.terminate();
+    });
+  }, heartbeatMs);
 
   const http = createServer((req, res) => {
     try {
@@ -158,6 +240,10 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
     res.setHeader('X-Frame-Options', 'DENY');
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end();
+      return;
+    }
+    if (!isOurs(req)) {
+      res.writeHead(403).end();
       return;
     }
     const url = new URL(req.url ?? '/', 'http://mac');
@@ -183,36 +269,29 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
         }),
       );
     } else if (url.pathname === '/') {
-      let html = readFileSync(join(web, 'index.html'), 'utf8');
-      if (isSecret(key)) html = html.replace('/manifest.json', `/manifest.json?k=${secret}`);
       res.setHeader('Content-Type', TYPES['.html']);
       res.setHeader('Cache-Control', 'no-store');
-      res.end(html);
+      res.end(
+        isSecret(key) ? index.replace('/manifest.json', `/manifest.json?k=${secret}`) : index,
+      );
     } else {
       file(url.pathname, res);
     }
   };
 
   const file = (path: string, res: ServerResponse) => {
-    let full: string;
-    try {
-      full = normalize(join(web, decodeURIComponent(path)));
-    } catch {
-      res.writeHead(400).end();
-      return;
-    }
-    const type = TYPES[extname(full)];
-    if (!full.startsWith(web + sep) || !type || !existsSync(full) || !statSync(full).isFile()) {
+    const found = files.get(path);
+    if (!found) {
       res.writeHead(404).end('Not found');
       return;
     }
-    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Type', found.type);
     // Built files carry their own fingerprint in the name; the rest may change with an update.
     res.setHeader(
       'Cache-Control',
       path.startsWith('/_expo/') ? 'public, max-age=31536000, immutable' : 'no-cache',
     );
-    res.end(readFileSync(full));
+    res.end(found.body);
   };
 
   /** Shows the code to scan, only on the Mac's own screen: it holds the secret. */
@@ -220,12 +299,11 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
     const from = req.socket.remoteAddress ?? '';
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(from);
     // The name check stops another website from reaching this page through the Mac's own browser.
-    const asked = (req.headers.host ?? '').replace(/:\d+$/, '');
-    if (!local || !['localhost', '127.0.0.1'].includes(asked)) {
+    if (!local || !['localhost', '127.0.0.1'].includes(hostOf(req))) {
       res.writeHead(403).end('Open this page on the Mac itself.');
       return;
     }
-    const link = `http://${name}:${port()}/?k=${secret}`;
+    const link = `http://${name()}:${port()}/?k=${secret}`;
     const code = qrcode(0, 'M');
     code.addData(link);
     code.make();
@@ -238,12 +316,15 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
     socket.on('error', () => socket.destroy());
     const origin = req.headers.origin;
     const sameSite = !origin || origin === `http://${req.headers.host}`;
-    if (req.url !== '/ws' || !sameSite || sockets.clients.size >= MAX_PAGES) {
+    if (req.url !== '/ws' || !sameSite || !isOurs(req)) {
       socket.destroy();
       return;
     }
     sockets.handleUpgrade(req, socket, head, (page) => sockets.emit('connection', page));
   });
+  http.maxConnections = 200;
+  // Drops anyone who stops reading. Open remotes are exempt: `ws` turns this off for them.
+  http.setTimeout(IDLE_MS, (socket) => socket.destroy());
 
   const port = () => {
     const a = http.address();
@@ -259,6 +340,7 @@ export function createRemoteServer({ store, secret, web, name }: ServerOptions) 
       }),
     async close() {
       stopWatching();
+      clearInterval(heartbeat);
       sockets.clients.forEach((c) => c.terminate());
       http.closeAllConnections();
       await new Promise((r) => http.close(r));

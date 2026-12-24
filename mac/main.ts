@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import { hostname } from 'os';
 import { join } from 'path';
 
@@ -28,9 +28,16 @@ async function main() {
     store,
     secret: disk.secret,
     web: join(__dirname, 'web'),
-    name: networkName(),
+    name: networkName,
   });
   await server.listen(PORT);
+  if (process.platform === 'darwin') {
+    // An idle Mac would fall asleep and stop answering the phones. Its display may still sleep.
+    spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on(
+      'error',
+      (e) => console.error(`Could not keep the Mac awake: ${e.message}`),
+    );
+  }
   console.log(`CouchPilot is running on port ${PORT}`);
   await store.resume();
 }

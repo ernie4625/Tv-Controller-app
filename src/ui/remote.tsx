@@ -23,7 +23,7 @@ const SETTLE_MS = 500;
 /** What fits in the little display; the TV panel shows the rest. */
 const MAX_SAY = 85;
 
-type Say = { text: string; bad?: boolean } | null;
+type Say = { text: string; bad?: boolean; offline?: boolean } | null;
 
 const NAMES: Partial<Record<RemoteKey, string>> = {
   up: 'Up',
@@ -87,9 +87,10 @@ export function Remote() {
 
   const tell = (text: string, bad = false) => {
     clearTimeout(timer.current);
-    setSay({ text, bad });
+    // Empty when the app was left meanwhile: nothing went wrong.
+    setSay(text ? { text, bad, offline: tvStore.get().status !== 'connected' } : null);
     timer.current = setTimeout(() => setSay(null), bad ? 5000 : 1300);
-    if (bad) {
+    if (bad && text) {
       AccessibilityInfo.announceForAccessibility(text);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     }
@@ -171,7 +172,12 @@ export function Remote() {
           ]}
         >
           <View style={[styles.row, { gap: u(15), height: u(60) }]}>
-            <Glass s={s} say={say} radius={u(30)} onPress={() => setOpen('tv')} />
+            <Glass
+              s={s}
+              say={say?.bad && say.offline && s.status === 'connected' ? null : say}
+              radius={u(30)}
+              onPress={() => setOpen('tv')}
+            />
             <Key
               {...key}
               label="Power"
@@ -281,6 +287,7 @@ function status(s: TvState): { text: string; dot: string } {
     case 'approve':
       return { text: 'Look at your TV', dot: COLOR.wait };
     default:
+      if (!s.ready && s.status === 'error') return { text: 'Tap for help', dot: COLOR.bad };
       if (!s.tv) return { text: 'Tap to connect', dot: COLOR.wait };
       return { text: 'Not connected', dot: COLOR.bad };
   }
@@ -292,7 +299,7 @@ const brief = (text: string) =>
 /** The little display: which TV, how the link is, and what was just pressed. */
 function Glass(p: { s: TvState; say: Say; radius: number; onPress: () => void }) {
   const now = status(p.s);
-  const name = p.s.tv?.name ?? 'No TV yet';
+  const name = p.s.tv?.name ?? (p.s.ready ? 'No TV yet' : 'CouchPilot');
   return (
     <Pressable
       accessibilityRole="button"

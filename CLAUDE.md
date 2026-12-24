@@ -53,7 +53,7 @@ Later, native app: Needs the Apple Developer Program ($99/yr, not enrolled as fa
 ## Home test checklist (ED, on the Cube)
 
 - [ ] The Mac installer finishes and shows the code; the icon on each iPhone opens the remote full screen
-- [ ] The remote still works after the Mac restarts, before anyone logs in
+- [ ] The remote still works after the Mac restarts, before anyone logs in (with FileVault on: after unlocking the Mac once)
 - [ ] Search finds the Cube, or the typed address connects
 - [ ] The TV asks for approval once; "Always allow" still holds after restarting the app and the Cube
 - [ ] Arrows and OK feel immediate; Back, Home and Menu behave like the real remote

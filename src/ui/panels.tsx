@@ -23,7 +23,7 @@ function useAction(startBusy = false) {
       () => null,
       (e: unknown) => explain(e),
     );
-    setError(problem);
+    setError(problem || null);
     setBusy(false);
     return problem === null;
   };
@@ -115,6 +115,15 @@ export function TvPanel(p: { onClose: () => void }) {
         </Note>
         <Note>Only accept it while you are setting up your own remote.</Note>
         <Btn title="Cancel" onPress={() => tvStore.cancel()} />
+      </Panel>
+    );
+  }
+
+  // Only in a browser: nothing here can help until the helper on the Mac answers.
+  if (!s.ready && s.status === 'error') {
+    return (
+      <Panel title="Not connected to your Mac" onClose={p.onClose}>
+        <Problem text={s.error} />
       </Panel>
     );
   }
