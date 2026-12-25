@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import { generateKeyPairSync } from 'crypto';
 
 import { loadAdbKey } from '@/firetv/adb-key';
@@ -480,6 +481,44 @@ describe('settings and sleep', () => {
     await expect(store.openSettings('main')).rejects.toThrow("Settings didn't open");
   });
 
+  /** Runs the command in a real shell, with a pretend TV in this state. */
+  const sentWhen = (state: string) => {
+    const command = tv.commands.filter((c) => c.startsWith('case')).at(-1)!;
+    const stand = `dumpsys() { printf '  mWakefulnessChanging=false\\n  ${state}\\n'; }; input() { echo "$*"; }; `;
+    return execFileSync('sh', ['-c', stand + command], { encoding: 'utf8' }).trim();
+  };
+
+  it('Power switches off a TV that is on, and on one that is asleep', async () => {
+    await store.press('power');
+    expect(sentWhen('mWakefulness=Awake')).toBe('keyevent 223');
+    expect(sentWhen('mWakefulness=Dreaming')).toBe('keyevent 223');
+    expect(sentWhen('mWakefulness=Asleep')).toBe('keyevent 224 3');
+    expect(sentWhen('')).toBe('keyevent 26');
+  });
+
+  it('Wake never switches the TV off or leaves what is playing', async () => {
+    await store.press('wake');
+    expect(sentWhen('mWakefulness=Awake')).toBe('keyevent 224');
+    expect(sentWhen('mWakefulness=Asleep')).toBe('keyevent 224 3');
+    expect(sentWhen('')).toBe('keyevent 224');
+  });
+
+  it('tapping Power twice in a hurry switches once, and later keys come after it', async () => {
+    tv.delayMs = 60;
+    const all = [
+      store.press('up'),
+      store.press('power'),
+      store.press('power'),
+      store.press('down'),
+    ];
+    await Promise.all(all);
+    const sent = tv.commands.filter((c) => /^(case|input)/.test(c));
+    expect(sent.map((c) => c.split(' ')[0])).toEqual(['input', 'case', 'input']);
+    expect(sent[2]).toBe('input keyevent 20');
+    await store.press('power');
+    expect(tv.commands.filter((c) => c.startsWith('case'))).toHaveLength(2);
+  });
+
   it('puts the TV to sleep when the timer ends', async () => {
     await store.setSleep(0.003);
     expect(store.get().sleepAt).toBeGreaterThan(Date.now());
@@ -505,7 +544,8 @@ describe('settings and sleep', () => {
     await store.setSleep(0.002);
     await store.setSleep(null);
     await new Promise((r) => setTimeout(r, 200));
-    expect(inputs()).toEqual(['input keyevent 26']);
+    expect(tv.commands.filter((c) => c.startsWith('case'))).toHaveLength(1);
+    expect(inputs()).toEqual([]);
     store.forget();
     await expect(store.setSleep(15)).rejects.toThrow('Connect your Fire TV first.');
   });

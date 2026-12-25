@@ -1,6 +1,6 @@
 # CouchPilot: iPhone remote for Fire TV
 
-**Project brief, Rev 8.** Status: IN DEVELOPMENT, nothing tested on hardware yet.
+**Project brief, Rev 8.** Status: IN DEVELOPMENT. ED ran Rev 2 of the Mac file at home on 24 Dec 2026: it installs, opens on his iPhone and connects to the Cube. The Power button did nothing there; it now checks whether the TV is awake and sends Sleep or Wake (untested).
 Rev 8: runs from ED's Mac mini as a home-screen web page, so no Apple membership is needed for now. Rev 7: design A chosen, screens built, app buttons recorded from the TV. Rev 6: fresh start (ED's call). Fire TV only, new name, new design, old Roku code and brand logos removed. Earlier revisions are in `docs/spec/`; bump the Rev here, never edit those.
 
 ## Goal

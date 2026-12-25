@@ -17,12 +17,14 @@ import { MAIN_SETTINGS, SETTINGS, type SettingsPage } from './settings';
 const MAX_WAITING_KEYS = 8;
 /** A press unanswered this long means the link is dead; waiting longer only delays reconnecting. */
 const KEY_TIMEOUT_MS = 4000;
+const SWITCH_TIMEOUT_MS = 10000;
 const LIST_LIMIT = 512 * 1024;
 
 /** A connected Fire TV: turns remote actions into commands, strictly in order. */
 export class FireTv {
   /** Presses still waiting to be sent, which later presses may join. */
   private batch: { codes: number[]; sent: Promise<void> } | null = null;
+  private switching: Promise<void> | null = null;
   private tail: Promise<unknown> = Promise.resolve();
 
   private constructor(
@@ -58,6 +60,7 @@ export class FireTv {
    * running are sent together in the next.
    */
   press(key: RemoteKey): Promise<void> {
+    if (key === 'power' || key === 'wake') return this.switchOnOff(key);
     const code = KEY_CODES[key];
     if (this.batch) {
       if (this.batch.codes.length < MAX_WAITING_KEYS) this.batch.codes.push(code);
@@ -70,6 +73,29 @@ export class FireTv {
     });
     this.batch = { codes, sent };
     return sent;
+  }
+
+  /**
+   * The Fire TV Cube ignores the Power key, so this looks at whether it's awake and sends Sleep or
+   * Wake. Home follows Wake because that also brings on the television, where HDMI control allows it.
+   * Tapping again while it's still switching doesn't switch it back.
+   */
+  private switchOnOff(key: 'power' | 'wake'): Promise<void> {
+    if (this.switching) return this.switching;
+    const { sleep, wake, home, power } = KEY_CODES;
+    const on = key === 'power' ? sleep : wake;
+    this.batch = null; // Later presses must come after this, not join earlier ones.
+    const done = this.enqueue(async () => {
+      await this.client.shell(
+        `case "$(dumpsys power | grep mWakefulness=)" in ` +
+          `*Awake*|*Dreaming*) input keyevent ${on};; ` +
+          `*Asleep*|*Dozing*) input keyevent ${wake} ${home};; ` +
+          `*) input keyevent ${key === 'power' ? power : wake};; esac`,
+        SWITCH_TIMEOUT_MS,
+      );
+    }).finally(() => (this.switching = null));
+    this.switching = done;
+    return done;
   }
 
   async typeText(text: string): Promise<void> {
