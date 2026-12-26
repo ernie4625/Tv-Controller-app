@@ -45,6 +45,7 @@ export function createWebStore(
     searching: false,
     found: [],
     sleepAt: null,
+    television: null,
   };
   let socket: WebSocket | null = null;
   /** Resolves once the Mac has sent its first state. */
@@ -145,7 +146,7 @@ export function createWebStore(
     const s = watch && socket?.readyState === 1 ? socket : await reach();
     const id = nextId++;
     return new Promise<never>((resolve, reject) => {
-      const patient = method === 'connect' || method === 'search';
+      const patient = ['connect', 'search', 'findTelevisions', 'linkTelevision'].includes(method);
       const timer = patient
         ? undefined
         : setTimeout(() => {
@@ -203,5 +204,8 @@ export function createWebStore(
     removeApp: (id) => tell('removeApp', id),
     moveApp: (id, by) => tell('moveApp', id, by),
     setFinish: (finish) => tell('setFinish', finish),
+    findTelevisions: () => ask('findTelevisions'),
+    linkTelevision: (ip) => ask('linkTelevision', ip),
+    unlinkTelevision: () => ask('unlinkTelevision'),
   };
 }

@@ -9,6 +9,7 @@ import { isHomeAddress } from '../src/firetv/scan';
 import type { OpenSocket } from '../src/firetv/socket';
 import type { Phone } from '../src/store/phone';
 import { readRemote, readTv } from '../src/store/saved';
+import { createSamsung } from './samsung';
 
 /** Node's own sockets, in the shape the TV code expects. */
 export const openNodeSocket: OpenSocket = (host, port, timeoutMs) =>
@@ -105,5 +106,12 @@ export function createDisk(folder: string): Phone & { secret: string } {
     },
     loadRemote: async () => readRemote(read('remote.json')),
     saveRemote: async (setup) => write('remote.json', JSON.stringify(setup)),
+    television: createSamsung({
+      read: () => read('samsung.json'),
+      write: (text) =>
+        text ? write('samsung.json', text) : rmSync(join(folder, 'samsung.json'), { force: true }),
+      self: () => homeAddress(),
+      open: openNodeSocket,
+    }),
   };
 }

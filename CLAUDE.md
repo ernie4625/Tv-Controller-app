@@ -15,6 +15,7 @@ Not now: Roku and other TVs, Android, payments, App Store listing.
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Name          | CouchPilot for now. Final name and bundle ID are chosen before the first store release                                                                                                                                         |
 | TV            | Fire TV Cube. Developer options already unlocked by ED. Last known address 192.168.1.3                                                                                                                                         |
+| TV set        | Samsung UN65KS800D (2016) with a One Connect box. Neither the Fire TV remote nor the app could change its volume through the Cube                                                                                              |
 | Connection    | ADB over Wi-Fi, port 5555. Public protocol, needs the user's approval on the TV                                                                                                                                                |
 | Known limit   | Newer Fire TV Sticks reportedly run Vega OS, which has no ADB. Matters only if we sell                                                                                                                                         |
 | App framework | Expo SDK 57, React Native, TypeScript strict, Expo Router. Needs a real build, not Expo Go                                                                                                                                     |
@@ -29,7 +30,7 @@ Not now: Roku and other TVs, Android, payments, App Store listing.
 - `src/firetv/`: everything that talks to the TV. No React in here. `socket.ts` is the seam between the real iPhone socket and tests
 - `src/store/`: the saved TV, connection state, reconnecting. `phone.ts` is the only file that touches iPhone storage
 - `src/ui/`: the remote and its panels. `theme.ts` holds colors and sizes. `src/app/` only connects them to the app's lifecycle
-- `mac/`: the helper: `server.ts` (page, secret, requests), `disk.ts` (what the iPhone keeps in its keychain), `install.sh`. It runs the same store as the app; `src/store/web.ts` mirrors that store in the page
+- `mac/`: the helper: `server.ts` (page, secret, requests), `disk.ts` (what the iPhone keeps in its keychain), `samsung.ts` (volume straight to a Samsung TV), `install.sh`. It runs the same store as the app; `src/store/web.ts` mirrors that store in the page
 - `demo/`: the practice remote: the real screens with a pretend TV. `npm run build:demo` makes `dist/demo`, published as a private artifact for ED to try changes on his phone
 - `__tests__/fake-tv.ts`: a pretend Fire TV over real TCP. It checks our key and signature with Node's own crypto, independently of our code
 
@@ -59,7 +60,8 @@ Later, native app: Needs the Apple Developer Program ($99/yr, not enrolled as fa
 - [ ] The TV asks for approval once; "Always allow" still holds after restarting the app and the Cube
 - [ ] Arrows and OK feel immediate; Back, Home and Menu behave like the real remote
 - [ ] Play/Pause, Rewind and Fast-forward work in Netflix and Prime Video
-- [ ] Volume, Mute and Power work
+- [ ] Volume and Mute work, through the Cube or after tapping the TV's name › Use my Samsung TV's volume (Samsung's own network remote; which port this TV wants is a guess)
+- [ ] Power switches the TV off and on
 - [ ] Sleep now and Wake up work; the sleep timer puts the TV to sleep with the phone locked
 - [ ] Talk: tap the microphone button, then the one on the iPhone's keyboard, and say "open Netflix"; it happens after a short pause
 - [ ] Settings opens on the TV, and so do the direct pages (which ones the Cube has is a guess; a missing one opens the main page)

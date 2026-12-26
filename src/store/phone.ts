@@ -9,6 +9,7 @@ import { isHomeAddress } from '@/firetv/scan';
 import type { OpenSocket } from '@/firetv/socket';
 
 import { readRemote, readTv } from './saved';
+import type { Television } from './television';
 import type { RemoteSetup, SavedTv } from './tv';
 
 /** Everything the TV store needs from the iPhone, in one place so tests can replace it. */
@@ -21,6 +22,8 @@ export type Phone = {
   save(tv: SavedTv | null): Promise<void>;
   loadRemote(): Promise<RemoteSetup | null>;
   saveRemote(setup: RemoteSetup): Promise<void>;
+  /** Only the Mac can do this for now. */
+  television?: Television;
 };
 
 const KEY_NAME = 'adb-private-key';

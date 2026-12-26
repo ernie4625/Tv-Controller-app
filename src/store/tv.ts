@@ -8,6 +8,7 @@ import { showFor } from '@/firetv/shows';
 import type { ByteSocket } from '@/firetv/socket';
 
 import type { Phone } from './phone';
+import { isVolumeKey } from './television';
 
 export type SavedTv = {
   ip: string;
@@ -49,6 +50,8 @@ export type TvState = {
   found: readonly string[];
   /** When the sleep timer goes off, or null when it isn't set. */
   sleepAt: number | null;
+  /** The television that takes the volume presses itself. Null where that isn't possible. */
+  television: { linked: string | null } | null;
 };
 
 const INITIAL: TvState = {
@@ -61,6 +64,7 @@ const INITIAL: TvState = {
   searching: false,
   found: [],
   sleepAt: null,
+  television: null,
 };
 
 /** Waits before each automatic reconnect after the link drops with the app open. */
@@ -91,7 +95,9 @@ export function createTvStore(
     host === 'Mac'
       ? 'Your Mac is not on the home network the TV was set up on.'
       : 'Join your home Wi-Fi on this iPhone, then try again.';
-  let state = INITIAL;
+  const { television } = phone;
+  const showTelevision = () => television && { linked: television.linked() };
+  let state: TvState = { ...INITIAL, television: showTelevision() ?? null };
   let device: FireTv | null = null;
   let attempt = 0;
   let connecting: Promise<void> | null = null;
@@ -376,7 +382,20 @@ export function createTvStore(
     press(key: RemoteKey) {
       // The TV is being switched by hand, so a timer left running would only surprise.
       if (key === 'power' || key === 'sleep') setSleep(null);
+      if (television && state.television?.linked && isVolumeKey(key)) return television.press(key);
       return run((tv) => tv.press(key));
+    },
+    async findTelevisions() {
+      return television ? television.find() : [];
+    },
+    async linkTelevision(ip: string) {
+      if (!television) throw new CommandError('Only the Mac can do this.');
+      await television.link(ip);
+      set({ television: showTelevision() });
+    },
+    async unlinkTelevision() {
+      television?.unlink();
+      set({ television: showTelevision() ?? null });
     },
     openSettings: (page: SettingsPage) => run((tv) => tv.openSettings(page)),
     /** Puts the TV to sleep after this many minutes. Null turns the timer off. */

@@ -19,6 +19,9 @@ export const METHODS = [
   'removeApp',
   'moveApp',
   'setFinish',
+  'findTelevisions',
+  'linkTelevision',
+  'unlinkTelevision',
 ] as const satisfies readonly (keyof TvStore)[];
 export type Method = (typeof METHODS)[number];
 

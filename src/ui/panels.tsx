@@ -245,6 +245,8 @@ export function TvPanel(p: { onClose: () => void }) {
         </Row>
       )}
 
+      {s.tv && s.television && <TelevisionVolume linked={s.television.linked} />}
+
       <Heading>Remote color</Heading>
       <Row>
         {Object.entries(FINISHES).map(([id, f]) => (
@@ -266,6 +268,78 @@ export function TvPanel(p: { onClose: () => void }) {
       {showLog && <Note>{s.log.join('\n')}</Note>}
       {s.tv && <Btn title="Forget this TV" onPress={() => tvStore.forget()} />}
     </Panel>
+  );
+}
+
+/** For televisions that ignore the volume presses the Fire TV passes on. */
+function TelevisionVolume(p: { linked: string | null }) {
+  const [step, setStep] = useState<'ask' | 'looking' | 'allow'>('ask');
+  const [found, setFound] = useState<{ ip: string; name: string }[] | null>(null);
+  const { error, run } = useAction();
+
+  const link = async (ip: string) => {
+    setStep('allow');
+    await run(() => tvStore.linkTelevision(ip));
+    setStep('ask');
+    setFound(null);
+  };
+  const look = async () => {
+    setStep('looking');
+    let all: { ip: string; name: string }[] = [];
+    const ok = await run(async () => {
+      all = await tvStore.findTelevisions();
+    });
+    if (ok && all.length === 1) return link(all[0].ip);
+    setFound(ok ? all : null);
+    setStep('ask');
+  };
+
+  return (
+    <>
+      <Heading>Volume</Heading>
+      {step === 'allow' ? (
+        <Note>
+          Look at your Samsung TV. If it asks to allow CouchPilot, choose Allow with the Samsung
+          remote. The volume then moves up and down once.
+        </Note>
+      ) : p.linked ? (
+        <Note>Volume and Mute go straight to {p.linked}.</Note>
+      ) : (
+        <Note>
+          Volume buttons do nothing? This remote can change the volume on a Samsung TV itself. Turn
+          the TV on first.
+        </Note>
+      )}
+      <Problem text={error} />
+      {found?.length === 0 && (
+        <Note>
+          No Samsung TV answered. Check that it’s on and connected to the same network as your Mac.
+        </Note>
+      )}
+      {step === 'ask' &&
+        found?.map((t) => (
+          <Btn key={t.ip} title={t.name} detail={t.ip} onPress={() => void link(t.ip)} />
+        ))}
+      <Btn
+        title={
+          step === 'looking'
+            ? 'Looking for your TV…'
+            : step === 'allow'
+              ? 'Waiting for your TV…'
+              : p.linked
+                ? 'Set up again'
+                : 'Use my Samsung TV’s volume'
+        }
+        disabled={step !== 'ask'}
+        onPress={() => void look()}
+      />
+      {p.linked && step === 'ask' && (
+        <Btn
+          title="Use the Fire TV’s volume instead"
+          onPress={() => void run(() => tvStore.unlinkTelevision())}
+        />
+      )}
+    </>
   );
 }
 

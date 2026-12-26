@@ -1,0 +1,306 @@
+import { createServer as createHttp, type Server } from 'http';
+import { createServer as createHttps } from 'https';
+import { connect, type AddressInfo } from 'net';
+import forge from 'node-forge';
+import { WebSocketServer, type WebSocket } from 'ws';
+
+import type { OpenSocket } from '@/firetv/socket';
+import type { Phone } from '@/store/phone';
+import type { Television } from '@/store/television';
+import { createTvStore } from '@/store/tv';
+
+import { createSamsung, type SamsungOptions } from '../mac/samsung';
+
+const IP = '192.168.1.40';
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function certificate() {
+  const keys = forge.pki.rsa.generateKeyPair(1024 * 2);
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = keys.publicKey;
+  cert.validity.notAfter = new Date(Date.now() + 1e9);
+  cert.setSubject([{ name: 'commonName', value: 'SmartViewSDK' }]);
+  cert.setIssuer([{ name: 'commonName', value: 'SmartViewSDK' }]);
+  cert.sign(keys.privateKey, forge.md.sha256.create());
+  return {
+    key: forge.pki.privateKeyToPem(keys.privateKey),
+    cert: forge.pki.certificateToPem(cert),
+  };
+}
+const pem = certificate();
+
+/** A pretend Samsung TV at one or more home addresses, with both of its ports. */
+async function startSamsung() {
+  const tv = {
+    ip: IP,
+    kind: 'Samsung SmartTV' as unknown,
+    title: '[TV] Samsung 8 Series (65)' as unknown,
+    token: 12345678 as unknown,
+    tokens: false,
+    /** What the person at the TV does. */
+    choice: 'allow' as 'allow' | 'deny' | 'ignore',
+    thinkMs: 20,
+    /** Accepts connections on the plain port, but answers presses with an error. */
+    deaf: false,
+    known: false,
+    prompts: 0,
+    keys: [] as string[],
+    ports: [] as string[],
+    links: new Set<WebSocket>(),
+    at: (ip: string, port: number) =>
+      ip === tv.ip ? `127.0.0.1:${portOf(port === 8001 ? http : https)}` : '127.0.0.1:1',
+    stop: async () => {
+      sockets.clients.forEach((c) => c.terminate());
+      await Promise.all([http, https].map((s) => new Promise((r) => s.close(r))));
+    },
+  };
+  const portOf = (s: Server) => (s.address() as AddressInfo).port;
+  const http = createHttp((req, res) => {
+    if (req.url !== '/api/v2/') return void res.writeHead(404).end();
+    res.end(
+      JSON.stringify({
+        device: { type: tv.kind, ...(tv.tokens && { TokenAuthSupport: 'true' }) },
+        id: 'uuid:tv-1',
+        name: tv.title,
+      }),
+    );
+  });
+  const https = createHttps(pem);
+  const sockets = new WebSocketServer({ noServer: true });
+  for (const [server, secure] of [[http, false] as const, [https as Server, true] as const]) {
+    server.on('upgrade', (req, socket, head) => {
+      const url = new URL(req.url ?? '', 'http://tv');
+      if (url.pathname !== '/api/v2/channels/samsung.remote.control') return void socket.destroy();
+      sockets.handleUpgrade(req, socket, head, (s) => {
+        tv.ports.push(secure ? 'secure' : 'plain');
+        tv.links.add(s);
+        s.on('close', () => tv.links.delete(s));
+        const say = (event: string, data?: object) => s.send(JSON.stringify({ event, data }));
+        s.on('message', (d) => {
+          const m = JSON.parse(d.toString());
+          if (tv.deaf && !secure) say('ms.error', { message: 'No Authorized' });
+          else if (m.method === 'ms.remote.control' && m.params.Cmd === 'Click')
+            tv.keys.push(m.params.DataOfCmd);
+        });
+        if (tv.tokens && !secure) return void say('ms.channel.unauthorized');
+        const named =
+          Buffer.from(url.searchParams.get('name') ?? '', 'base64').toString() === 'CouchPilot';
+        const accept = () => {
+          tv.known = true;
+          say('ms.channel.connect', tv.tokens ? { token: tv.token } : {});
+        };
+        if (named && (tv.tokens ? url.searchParams.get('token') === '12345678' : tv.known)) {
+          return accept();
+        }
+        tv.prompts++;
+        if (tv.choice === 'ignore') return;
+        setTimeout(
+          () => (tv.choice === 'allow' ? accept() : say('ms.channel.unauthorized')),
+          tv.thinkMs,
+        );
+      });
+    });
+  }
+  await Promise.all(
+    [http, https].map((s) => new Promise<void>((r) => s.listen(0, '127.0.0.1', r))),
+  );
+  return tv;
+}
+
+let tv: Awaited<ReturnType<typeof startSamsung>>;
+let file: string | null;
+let made: Television[];
+const openPort: OpenSocket = (host, port) =>
+  new Promise((resolve, reject) => {
+    const [h, p] = tv.at(host, port).split(':');
+    const s = connect(Number(p), h);
+    s.on('error', reject);
+    s.on('connect', () =>
+      resolve({ write() {}, onData() {}, onClose() {}, close: () => s.destroy() }),
+    );
+  });
+const samsung = (more: Partial<SamsungOptions> = {}) => {
+  const t = createSamsung({
+    read: () => file,
+    write: (text) => (file = text),
+    self: () => '192.168.1.9',
+    open: openPort,
+    at: (ip, port) => tv.at(ip, port),
+    approveMs: 400,
+    answerMs: 200,
+    gapMs: 5,
+    settleMs: 60,
+    ...more,
+  });
+  made.push(t);
+  return t;
+};
+
+beforeEach(async () => {
+  file = null;
+  made = [];
+  tv = await startSamsung();
+});
+afterEach(async () => {
+  made.forEach((t) => t.unlink());
+  await tv.stop();
+});
+
+it('finds the TV, is allowed once, and changes its volume', async () => {
+  const t = samsung();
+  expect(t.linked()).toBeNull();
+  expect(await t.find()).toMatchObject([{ ip: IP, name: 'Samsung 8 Series (65)' }]);
+  expect(await t.link(IP)).toBe('Samsung 8 Series (65)');
+  // Up and down once, to see that it obeys.
+  expect(tv.keys).toEqual(['KEY_VOLUP', 'KEY_VOLDOWN']);
+  tv.keys = [];
+  await Promise.all([t.press('volumeUp'), t.press('volumeUp'), t.press('mute')]);
+  await t.press('volumeDown');
+  await wait(20);
+  expect(tv.keys).toEqual(['KEY_VOLUP', 'KEY_VOLUP', 'KEY_MUTE', 'KEY_VOLDOWN']);
+  expect(tv.ports).toEqual(['plain']);
+
+  // After the Mac restarts.
+  const later = samsung();
+  expect(later.linked()).toBe('Samsung 8 Series (65)');
+  await later.press('mute');
+  await wait(20);
+  expect(tv.keys.at(-1)).toBe('KEY_MUTE');
+  expect(tv.prompts).toBe(1);
+});
+
+it('uses the secure port and its token on TVs that want one', async () => {
+  tv.tokens = true;
+  await samsung().link(IP);
+  expect(tv.ports).toEqual(['secure']);
+  await samsung().press('volumeUp');
+  await wait(20);
+  expect(tv.keys.at(-1)).toBe('KEY_VOLUP');
+  expect(tv.prompts).toBe(1);
+});
+
+it('tries the secure port when the plain one accepts us but not our presses', async () => {
+  tv.deaf = true;
+  await samsung().link(IP);
+  expect(tv.ports).toEqual(['plain', 'secure']);
+  expect(JSON.parse(file!).secure).toBe(true);
+});
+
+it('says what to do when the TV was off, said no or got no answer', async () => {
+  const t = samsung();
+  await expect(t.press('mute')).rejects.toThrow('Set up your TV volume first.');
+  await expect(t.link('8.8.8.8')).rejects.toThrow("isn't a home network address");
+  await expect(t.link('192.168.1.77')).rejects.toThrow("Check that it's on");
+  tv.choice = 'ignore';
+  await expect(t.link(IP)).rejects.toThrow('choose Allow');
+  expect(tv.prompts).toBe(1);
+  tv.choice = 'deny';
+  tv.thinkMs = 1100;
+  await expect(samsung({ approveMs: 3000 }).link(IP)).rejects.toThrow("didn't allow it");
+  expect(tv.prompts).toBe(2);
+  expect(file).toBeNull();
+});
+
+it('ignores other devices that answer on the same port', async () => {
+  tv.kind = 'Speaker';
+  expect(await samsung().find()).toEqual([]);
+  await expect(samsung().link(IP)).rejects.toThrow("Can't reach your Samsung TV");
+});
+
+it('reconnects after the TV drops the link, and lets go when unused', async () => {
+  const t = samsung({ idleMs: 50 });
+  await t.link(IP);
+  await wait(120);
+  expect(tv.links.size).toBe(0);
+  await t.press('mute');
+  tv.links.forEach((l) => l.terminate());
+  await wait(20);
+  await t.press('mute');
+  expect(tv.links.size).toBe(1);
+  await wait(120);
+  expect(tv.links.size).toBe(0);
+  await t.press('mute');
+  await wait(20);
+  expect(tv.keys.slice(-3)).toEqual(['KEY_MUTE', 'KEY_MUTE', 'KEY_MUTE']);
+});
+
+it('finds the TV again after the router gave it a new address', async () => {
+  const t = samsung({ idleMs: 10 });
+  await t.link(IP);
+  await t.press('mute');
+  await wait(50);
+  tv.ip = '192.168.1.41';
+  await expect(t.press('mute')).rejects.toThrow("Check that it's on");
+  for (let i = 0; i < 100 && !file!.includes(tv.ip); i++) await wait(10);
+  await t.press('mute');
+  expect(JSON.parse(file!).ip).toBe('192.168.1.41');
+});
+
+it('never follows a TV with a token to another address, where anyone could claim to be it', async () => {
+  tv.tokens = true;
+  const t = samsung({ idleMs: 10 });
+  await t.link(IP);
+  await t.press('mute');
+  await wait(50);
+  tv.ip = '192.168.1.41';
+  await expect(t.press('mute')).rejects.toThrow('set up its volume again');
+  await wait(200);
+  expect(JSON.parse(file!).ip).toBe(IP);
+});
+
+it('survives hostile replies and a full disk', async () => {
+  const trap = { toString: 1, valueOf: 1 };
+  tv.kind = trap;
+  expect(await samsung().find()).toEqual([]);
+  tv.kind = 'Samsung SmartTV';
+  tv.title = trap;
+  expect(await samsung().find()).toMatchObject([{ name: 'Samsung TV' }]);
+  tv.tokens = true;
+  await samsung().link(IP);
+  tv.token = trap;
+  await samsung().press('mute');
+  tv.token = 999;
+  const full = samsung({
+    idleMs: 10,
+    write: () => {
+      throw new Error('disk full');
+    },
+  });
+  await full.press('mute');
+  await wait(20);
+  expect(tv.keys.at(-1)).toBe('KEY_MUTE');
+  made.pop();
+});
+
+it('starts clean when what was saved is damaged', () => {
+  for (const bad of ['', '{', '[]', '{"ip":"8.8.8.8","id":"x","name":"x","secure":true}']) {
+    file = bad;
+    expect(samsung().linked()).toBeNull();
+  }
+});
+
+it('takes only the volume presses, and never shows the token', async () => {
+  tv.tokens = true;
+  const never = () => Promise.reject(new Error('no'));
+  const phone: Phone = {
+    open: never,
+    wifiAddress: async () => null,
+    key: never,
+    load: async () => null,
+    save: async () => {},
+    loadRemote: async () => null,
+    saveRemote: async () => {},
+    television: samsung(),
+  };
+  const store = createTvStore(phone, []);
+  expect(store.get().television).toEqual({ linked: null });
+  await expect(store.press('volumeUp')).rejects.toThrow('Connect your Fire TV first.');
+  await store.linkTelevision(IP);
+  expect(store.get().television).toEqual({ linked: 'Samsung 8 Series (65)' });
+  expect(JSON.stringify(store.get())).not.toContain('12345678');
+  await store.press('volumeUp');
+  await expect(store.press('up')).rejects.toThrow('Connect your Fire TV first.');
+  await store.unlinkTelevision();
+  expect(file).toBeNull();
+  await expect(store.press('mute')).rejects.toThrow('Connect your Fire TV first.');
+});

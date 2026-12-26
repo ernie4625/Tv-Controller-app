@@ -68,6 +68,9 @@ const ARGS: Record<Method, ((v: unknown) => boolean)[]> = {
   removeApp: [id],
   moveApp: [id, (v) => v === 1 || v === -1],
   setFinish: [(v) => text(v, 20)],
+  findTelevisions: none,
+  linkTelevision: [(v) => text(v, 40)],
+  unlinkTelevision: none,
 };
 
 function parseRequest(m: unknown): Ask | null {
