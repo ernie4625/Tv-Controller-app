@@ -34,6 +34,8 @@ async function startSamsung() {
   const tv = {
     ip: IP,
     kind: 'Samsung SmartTV' as unknown,
+    /** Answers like something else entirely. */
+    odd: false,
     title: '[TV] Samsung 8 Series (65)' as unknown,
     token: 12345678 as unknown,
     tokens: false,
@@ -56,6 +58,12 @@ async function startSamsung() {
   };
   const portOf = (s: Server) => (s.address() as AddressInfo).port;
   const http = createHttp((req, res) => {
+    if (tv.odd) {
+      req.socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n',
+      );
+      return;
+    }
     if (req.url !== '/api/v2/') return void res.writeHead(404).end();
     res.end(
       JSON.stringify({
@@ -169,6 +177,19 @@ it('finds the TV, is allowed once, and changes its volume', async () => {
   expect(tv.prompts).toBe(1);
 });
 
+it('presses the buttons for its own menus', async () => {
+  const t = samsung();
+  await t.link(IP);
+  tv.keys = [];
+  for (const k of ['menu', 'down', 'right', 'select', 'back', 'source', 'exit'] as const) {
+    await t.press(k);
+  }
+  await wait(20);
+  expect(tv.keys.join(' ')).toBe(
+    'KEY_MENU KEY_DOWN KEY_RIGHT KEY_ENTER KEY_RETURN KEY_SOURCE KEY_EXIT',
+  );
+});
+
 it('uses the secure port and its token on TVs that want one', async () => {
   tv.tokens = true;
   await samsung().link(IP);
@@ -188,7 +209,7 @@ it('tries the secure port when the plain one accepts us but not our presses', as
 
 it('says what to do when the TV was off, said no or got no answer', async () => {
   const t = samsung();
-  await expect(t.press('mute')).rejects.toThrow('Set up your TV volume first.');
+  await expect(t.press('mute')).rejects.toThrow('Set up your Samsung TV first.');
   await expect(t.link('8.8.8.8')).rejects.toThrow("isn't a home network address");
   await expect(t.link('192.168.1.77')).rejects.toThrow("Check that it's on");
   tv.choice = 'ignore';
@@ -205,6 +226,8 @@ it('ignores other devices that answer on the same port', async () => {
   tv.kind = 'Speaker';
   expect(await samsung().find()).toEqual([]);
   await expect(samsung().link(IP)).rejects.toThrow("Can't reach your Samsung TV");
+  tv.odd = true;
+  expect(await samsung().find()).toEqual([]);
 });
 
 it('reconnects after the TV drops the link, and lets go when unused', async () => {
@@ -222,6 +245,17 @@ it('reconnects after the TV drops the link, and lets go when unused', async () =
   await t.press('mute');
   await wait(20);
   expect(tv.keys.slice(-3)).toEqual(['KEY_MUTE', 'KEY_MUTE', 'KEY_MUTE']);
+});
+
+it('never lets the last link’s idle timer close the next one', async () => {
+  const t = samsung({ idleMs: 100 });
+  await t.link(IP);
+  await t.press('mute');
+  tv.links.forEach((l) => l.terminate());
+  await wait(60);
+  await t.press('mute');
+  await wait(60);
+  expect(tv.links.size).toBe(1);
 });
 
 it('finds the TV again after the router gave it a new address', async () => {
@@ -243,7 +277,7 @@ it('never follows a TV with a token to another address, where anyone could claim
   await t.press('mute');
   await wait(50);
   tv.ip = '192.168.1.41';
-  await expect(t.press('mute')).rejects.toThrow('set up its volume again');
+  await expect(t.press('mute')).rejects.toThrow('set it up again');
   await wait(200);
   expect(JSON.parse(file!).ip).toBe(IP);
 });
@@ -270,6 +304,21 @@ it('survives hostile replies and a full disk', async () => {
   await wait(20);
   expect(tv.keys.at(-1)).toBe('KEY_MUTE');
   made.pop();
+
+  file = null;
+  tv.token = 12345678;
+  const fresh = samsung({
+    idleMs: 10,
+    write: () => {
+      throw new Error('disk full');
+    },
+  });
+  made.pop();
+  const before = tv.links.size;
+  await expect(fresh.link(IP)).rejects.toThrow();
+  expect(fresh.linked()).toBeNull();
+  await wait(20);
+  expect(tv.links.size).toBe(before);
 });
 
 it('starts clean when what was saved is damaged', () => {

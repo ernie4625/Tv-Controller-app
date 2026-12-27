@@ -102,6 +102,41 @@ it('controls the TV from two phones, approved once', async () => {
   expect(tv.prompts).toBe(1);
 });
 
+it('passes Samsung buttons on, and refuses made-up ones', async () => {
+  const pressed: string[] = [];
+  let linked: string | null = null;
+  await server.close();
+  onMac = createTvStore(
+    {
+      ...disk,
+      open: nodeSocketTo(() => tv.port),
+      wifiAddress: async () => '192.168.1.9',
+      television: {
+        linked: () => linked,
+        find: async () => [{ ip: '192.168.1.40', name: 'Samsung' }],
+        link: async () => (linked = 'Samsung'),
+        unlink: () => (linked = null),
+        press: async (key) => void pressed.push(key),
+      },
+    },
+    [],
+    'Mac',
+  );
+  await onMac.resume();
+  await start();
+  const [his, hers] = [phone(), phone()];
+  await Promise.all([his.resume(), hers.resume()]);
+  const [found] = await his.findTelevisions();
+  await his.linkTelevision(found.ip);
+  await until(() => hers.get().television?.linked === 'Samsung');
+  await hers.press('volumeUp');
+  await hers.pressTelevision('menu');
+  expect(pressed).toEqual(['volumeUp', 'menu']);
+  await expect(hers.pressTelevision('KEY_POWER' as 'menu')).rejects.toThrow();
+  await his.unlinkTelevision();
+  expect(pressed).toEqual(['volumeUp', 'menu']);
+});
+
 it('keeps quick presses and typing in order', async () => {
   const p = phone();
   await p.resume();

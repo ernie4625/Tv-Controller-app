@@ -204,6 +204,7 @@ export function createWebStore(
     removeApp: (id) => tell('removeApp', id),
     moveApp: (id, by) => tell('moveApp', id, by),
     setFinish: (finish) => tell('setFinish', finish),
+    pressTelevision: (key) => ask('pressTelevision', key),
     findTelevisions: () => ask('findTelevisions'),
     linkTelevision: (ip) => ask('linkTelevision', ip),
     unlinkTelevision: () => ask('unlinkTelevision'),

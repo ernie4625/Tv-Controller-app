@@ -134,6 +134,27 @@ export function RecordBar(
   );
 }
 
+export const TELEVISION_HELP = 'Arrows, OK, Back, Home and Menu now control your Samsung TV.';
+
+/** Takes the grid's place while the ring controls the television's own menus. */
+export function TelevisionBar(
+  p: Common & { onSettings: () => void; onSource: () => void; onDone: () => void },
+) {
+  const { u } = p.m;
+  return (
+    <View style={{ height: u(130), justifyContent: 'space-between' }}>
+      <Text style={styles.help} maxFontSizeMultiplier={1.15}>
+        {TELEVISION_HELP}
+      </Text>
+      <View style={[styles.row, { columnGap: u(9), height: u(50), marginBottom: u(16) }]}>
+        <AppKey {...p} label="Samsung settings" text="Settings" onPress={p.onSettings} />
+        <AppKey {...p} label="Samsung source" text="Source" onPress={p.onSource} />
+        <AppKey {...p} brass label="Done with the Samsung TV" text="Done" onPress={p.onDone} />
+      </View>
+    </View>
+  );
+}
+
 function AppKey(
   p: Common & {
     label: string;

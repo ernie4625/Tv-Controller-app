@@ -10,6 +10,7 @@ import { CommandError, explain } from '../src/firetv/errors';
 import { KEY_CODES } from '../src/firetv/keys';
 import { SETTINGS } from '../src/firetv/settings';
 import { isButtonId } from '../src/firetv/shows';
+import { TELEVISION_KEYS } from '../src/store/television';
 import type { TvStore } from '../src/store/tv';
 import {
   LATE_MS,
@@ -68,6 +69,7 @@ const ARGS: Record<Method, ((v: unknown) => boolean)[]> = {
   removeApp: [id],
   moveApp: [id, (v) => v === 1 || v === -1],
   setFinish: [(v) => text(v, 20)],
+  pressTelevision: [(v) => (TELEVISION_KEYS as readonly unknown[]).includes(v)],
   findTelevisions: none,
   linkTelevision: [(v) => text(v, 40)],
   unlinkTelevision: none,
@@ -157,7 +159,7 @@ export function createRemoteServer({
     lastUse = Date.now();
     try {
       if (
-        ['press', 'launch', 'typeText', 'openSettings'].includes(r.method) &&
+        ['press', 'pressTelevision', 'launch', 'typeText', 'openSettings'].includes(r.method) &&
         Date.now() - r.at > LATE_MS
       ) {
         throw new CommandError('That took too long to reach your Mac, so it was skipped.');

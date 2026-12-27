@@ -245,7 +245,7 @@ export function TvPanel(p: { onClose: () => void }) {
         </Row>
       )}
 
-      {s.tv && s.television && <TelevisionVolume linked={s.television.linked} />}
+      {s.tv && s.television && <TelevisionSetup linked={s.television.linked} />}
 
       <Heading>Remote color</Heading>
       <Row>
@@ -271,8 +271,8 @@ export function TvPanel(p: { onClose: () => void }) {
   );
 }
 
-/** For televisions that ignore the volume presses the Fire TV passes on. */
-function TelevisionVolume(p: { linked: string | null }) {
+/** For televisions that ignore the volume presses the Fire TV passes on, and for their own menus. */
+function TelevisionSetup(p: { linked: string | null }) {
   const [step, setStep] = useState<'ask' | 'looking' | 'allow'>('ask');
   const [found, setFound] = useState<{ ip: string; name: string }[] | null>(null);
   const { error, run } = useAction();
@@ -296,18 +296,20 @@ function TelevisionVolume(p: { linked: string | null }) {
 
   return (
     <>
-      <Heading>Volume</Heading>
+      <Heading>Samsung TV</Heading>
       {step === 'allow' ? (
         <Note>
           Look at your Samsung TV. If it asks to allow CouchPilot, choose Allow with the Samsung
-          remote. The volume then moves up and down once.
+          remote, or with a USB mouse plugged into the TV. The volume then moves up and down once.
         </Note>
       ) : p.linked ? (
-        <Note>Volume and Mute go straight to {p.linked}.</Note>
+        <Note>
+          Volume and Mute go straight to {p.linked}. For its settings, tap the gear on the remote.
+        </Note>
       ) : (
         <Note>
-          Volume buttons do nothing? This remote can change the volume on a Samsung TV itself. Turn
-          the TV on first.
+          Volume buttons do nothing? This remote can control a Samsung TV itself: its volume,
+          settings and source. Turn the TV on first.
         </Note>
       )}
       <Problem text={error} />
@@ -328,14 +330,14 @@ function TelevisionVolume(p: { linked: string | null }) {
               ? 'Waiting for your TV…'
               : p.linked
                 ? 'Set up again'
-                : 'Use my Samsung TV’s volume'
+                : 'Set up my Samsung TV'
         }
         disabled={step !== 'ask'}
         onPress={() => void look()}
       />
       {p.linked && step === 'ask' && (
         <Btn
-          title="Use the Fire TV’s volume instead"
+          title="Stop controlling the Samsung TV"
           onPress={() => void run(() => tvStore.unlinkTelevision())}
         />
       )}
@@ -454,10 +456,26 @@ export function SleepPanel(p: { onKey: (key: 'sleep' | 'wake') => void; onClose:
   );
 }
 
-export function SettingsPanel(p: { onPick: (page: SettingsPage) => void; onClose: () => void }) {
+export function SettingsPanel(p: {
+  onPick: (page: SettingsPage) => void;
+  /** Opens the television's own settings, or where to set it up. */
+  onTelevision: () => void;
+  onClose: () => void;
+}) {
+  const { television } = useTv();
   const pages = Object.keys(SETTINGS) as SettingsPage[];
   return (
-    <Panel title="Fire TV settings" onClose={p.onClose}>
+    <Panel title="Settings" onClose={p.onClose}>
+      {television && (
+        <>
+          <Heading>Samsung TV</Heading>
+          <Btn
+            title={television.linked ? 'Samsung TV settings' : 'Set up my Samsung TV'}
+            onPress={p.onTelevision}
+          />
+          <Heading>Fire TV</Heading>
+        </>
+      )}
       <Btn go title={SETTINGS.main.label} onPress={() => p.onPick('main')} />
       <Heading>Go straight to</Heading>
       {pages

@@ -19,6 +19,7 @@ export const METHODS = [
   'removeApp',
   'moveApp',
   'setFinish',
+  'pressTelevision',
   'findTelevisions',
   'linkTelevision',
   'unlinkTelevision',

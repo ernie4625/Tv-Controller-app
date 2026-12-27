@@ -26,7 +26,9 @@ jest.mock(
 );
 jest.mock('@/store/phone', () => {
   let key: unknown;
+  const mockSamsung = { name: null as string | null, keys: [] as string[] };
   return {
+    mockSamsung,
     phone: {
       open: (...a: Parameters<typeof mockOpen>) => mockOpen(...a),
       wifiAddress: async () => '192.168.1.20',
@@ -35,10 +37,20 @@ jest.mock('@/store/phone', () => {
       save: async () => {},
       loadRemote: async () => null,
       saveRemote: async () => {},
+      television: {
+        linked: () => mockSamsung.name,
+        find: async () => [{ ip: '192.168.1.40', name: 'Samsung 8 Series' }],
+        link: async () => (mockSamsung.name = 'Samsung 8 Series'),
+        unlink: () => (mockSamsung.name = null),
+        press: async (key: string) => void mockSamsung.keys.push(key),
+      },
     },
   };
 });
 
+const { mockSamsung } = jest.requireMock<{
+  mockSamsung: { name: string | null; keys: string[] };
+}>('@/store/phone');
 let onScreen = '';
 const sent = () => mockTv.commands.filter((c) => /^(input|monkey)/.test(c));
 const focus = (id: string) => `  mCurrentFocus=Window{1 u0 ${id}/${id}.Main}`;
@@ -52,6 +64,8 @@ beforeEach(async () => {
     if (c === 'pm list packages') return 'package:com.hulu.plus\npackage:com.netflix.ninja\n';
     return '';
   });
+  mockSamsung.keys = [];
+  await tvStore.unlinkTelevision();
   await tvStore.resume();
   for (const a of tvStore.get().remote.apps) tvStore.removeApp(a.id);
   for (const a of DEFAULT_APPS) tvStore.addApp(a);
@@ -66,6 +80,49 @@ const settle = () => wait(520);
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 const link = () => act(() => tvStore.connect('192.168.1.3'));
 const names = () => tvStore.get().remote.apps.map((a) => a.name);
+
+it('sets up the Samsung TV, controls its menus, and goes back to the Fire TV', async () => {
+  render(<Remote />);
+  await link();
+  fireEvent.press(screen.getByLabelText('Settings'));
+  fireEvent.press(await screen.findByText('Set up my Samsung TV'));
+  await settle();
+  fireEvent.press(await screen.findByText('Set up my Samsung TV'));
+  expect(await screen.findByText(/go straight to Samsung 8 Series/)).toBeTruthy();
+  fireEvent.press(screen.getByText('Close'));
+  await settle();
+
+  fireEvent.press(screen.getByLabelText('Settings'));
+  fireEvent.press(await screen.findByText('Samsung TV settings'));
+  await settle();
+  expect(screen.getByLabelText(/Samsung 8 Series\. Samsung menus/)).toBeTruthy();
+  const before = sent().length;
+  fireEvent(screen.getByLabelText('Back'), 'pressIn');
+  fireEvent(screen.getByLabelText('Back'), 'pressOut');
+  fireEvent.press(screen.getByLabelText('Samsung source'));
+  await settle();
+  expect(sent()).toHaveLength(before);
+  expect(mockSamsung.keys).toEqual(['menu', 'back', 'source']);
+
+  // Opening something on the Fire TV hands the buttons back to it.
+  fireEvent.press(screen.getByLabelText('Settings'));
+  fireEvent.press(await screen.findByText('All settings'));
+  await settle();
+  expect(mockSamsung.keys.at(-1)).toBe('exit');
+  expect(screen.queryByLabelText('Done with the Samsung TV')).toBeNull();
+
+  fireEvent.press(screen.getByLabelText('Settings'));
+  fireEvent.press(await screen.findByText('Samsung TV settings'));
+  await settle();
+  expect(mockSamsung.keys.at(-1)).toBe('menu');
+  fireEvent.press(screen.getByLabelText('Done with the Samsung TV'));
+  await settle();
+  expect(mockSamsung.keys.at(-1)).toBe('exit');
+  fireEvent(screen.getByLabelText('Back'), 'pressIn');
+  fireEvent(screen.getByLabelText('Back'), 'pressOut');
+  await waitFor(() => expect(sent().at(-1)).toBe('input keyevent 4'));
+  expect(mockSamsung.keys.at(-1)).toBe('exit');
+});
 
 it('asks for a TV before anything else, and connects by address', async () => {
   render(<Remote />);

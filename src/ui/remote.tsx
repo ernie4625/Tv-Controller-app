@@ -9,8 +9,9 @@ import type { RemoteKey } from '@/firetv/keys';
 import { SETTINGS, type SettingsPage } from '@/firetv/settings';
 import type { Command } from '@/firetv/voice';
 import { tvStore, useTv, type TvState } from '@/store';
+import { isMenuKey, type TelevisionKey } from '@/store/television';
 
-import { AppGrid, RECORD_HELP, RecordBar } from './apps';
+import { AppGrid, RECORD_HELP, RecordBar, TELEVISION_HELP, TelevisionBar } from './apps';
 import { Body } from './body';
 import { Key, Legend, type IconName } from './key';
 import { Sheet } from './panel';
@@ -80,10 +81,13 @@ export function Remote() {
   const f = FINISHES[s.remote.finish] ?? FINISHES.green;
   const [open, setOpen] = useState<Open>(null);
   const close = useCallback(() => setOpen(null), []);
-  const [mode, setMode] = useState<'use' | 'record'>('use');
+  const [mode, setMode] = useState<'use' | 'record' | 'television'>('use');
   const recording = mode === 'record' && s.tv !== null;
   // Forgetting the TV ends it for good, not just until the next TV.
   if (mode === 'record' && !s.tv) setMode('use');
+  const television = s.tv ? (s.television?.linked ?? null) : null;
+  if (mode === 'television' && !television) setMode('use');
+  const onTelevision = mode === 'television' && television !== null;
   const [added, setAdded] = useState<{ id: string } | null>(null);
   const swapped = useRef(0);
   const session = useRef(0);
@@ -92,13 +96,15 @@ export function Remote() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  /** Swaps the app buttons for the Save bar, or back. Anything still being saved is dropped. */
-  const record = (on: boolean) => {
+  /** Swaps the app buttons for one of the bars, or back. Anything still being saved is dropped. */
+  const swap = (to: typeof mode) => {
     swapped.current = Date.now();
     session.current++;
     setSaving(false);
-    setMode(on ? 'record' : 'use');
-    if (on) AccessibilityInfo.announceForAccessibility(RECORD_HELP);
+    setMode(to);
+    if (to !== 'use') {
+      AccessibilityInfo.announceForAccessibility(to === 'record' ? RECORD_HELP : TELEVISION_HELP);
+    }
   };
   /** Ignores the second half of a double tap, which would land on whatever just appeared there. */
   const settled = (action: () => void) => {
@@ -130,11 +136,32 @@ export function Remote() {
       throw e;
     }
   };
-  const press = (key: RemoteKey) => act(NAMES[key] ?? key, () => tvStore.press(key));
+  const pressTelevision = (label: string, key: TelevisionKey) =>
+    act(label, () => tvStore.pressTelevision(key));
+  const press = (key: RemoteKey) => {
+    const label = NAMES[key] ?? key;
+    return onTelevision && isMenuKey(key)
+      ? pressTelevision(label, key)
+      : act(label, () => tvStore.press(key));
+  };
 
-  const launch = (app: TvApp) => act(`Opening ${app.name}`, () => tvStore.launch(app));
-  const settings = (page: SettingsPage) =>
-    act(`Opening ${SETTINGS[page].label}`, () => tvStore.openSettings(page));
+  /** Closes the television's menus and gives the buttons back to the Fire TV. */
+  const leaveTelevision = () => {
+    if (!onTelevision) return;
+    swap('use');
+    // If this fails, its menu stays up, which the user can see.
+    tvStore.pressTelevision('exit').catch(() => {});
+  };
+
+  // What opens on the Fire TV is steered there too, so these leave the television's menus first.
+  const launch = (app: TvApp) => {
+    leaveTelevision();
+    return act(`Opening ${app.name}`, () => tvStore.launch(app));
+  };
+  const settings = (page: SettingsPage) => {
+    leaveTelevision();
+    return act(`Opening ${SETTINGS[page].label}`, () => tvStore.openSettings(page));
+  };
   const obey = async (c: Command) => {
     switch (c.do) {
       case 'press':
@@ -151,6 +178,7 @@ export function Remote() {
           tvStore.setSleep(c.minutes),
         );
       case 'type':
+        leaveTelevision();
         return act('Typing on the TV', () => tvStore.typeText(plain(c.text)));
     }
   };
@@ -171,7 +199,7 @@ export function Remote() {
   };
   /** Apps we know get their name at once; the rest ask for one. */
   const add = async (app: TvApp) => {
-    record(false);
+    swap('use');
     const button = tvStore.buttonFor(app.id);
     if (button) {
       // Keep the name the user gave it, but trust the ID the TV reports.
@@ -217,6 +245,7 @@ export function Remote() {
           <View style={[styles.row, { gap: u(15), height: u(60) }]}>
             <Glass
               s={s}
+              television={onTelevision ? television : null}
               say={say?.bad && say.offline && s.status === 'connected' ? null : say}
               radius={u(30)}
               onPress={() => setOpen('tv')}
@@ -303,7 +332,24 @@ export function Remote() {
                 onSave={() => settled(() => void saveCurrent())}
                 onList={() => settled(() => setOpen('list'))}
                 onShow={() => settled(() => setOpen('show'))}
-                onCancel={() => settled(() => record(false))}
+                onCancel={() => settled(() => swap('use'))}
+              />
+            ) : onTelevision ? (
+              <TelevisionBar
+                m={m}
+                f={f}
+                onSettings={() =>
+                  settled(() => void pressTelevision('Samsung settings', 'menu').catch(() => {}))
+                }
+                onSource={() =>
+                  settled(() => void pressTelevision('Samsung source', 'source').catch(() => {}))
+                }
+                onDone={() =>
+                  settled(() => {
+                    leaveTelevision();
+                    tell('Back to the Fire TV');
+                  })
+                }
               />
             ) : (
               <AppGrid
@@ -317,7 +363,7 @@ export function Remote() {
                   })
                 }
                 onEdit={(app) => setOpen({ app })}
-                onAdd={() => settled(() => (s.tv ? record(true) : setOpen('tv')))}
+                onAdd={() => settled(() => (s.tv ? swap('record') : setOpen('tv')))}
               />
             )}
           </View>
@@ -339,6 +385,12 @@ export function Remote() {
               onPick={(page) => {
                 close();
                 settings(page).catch(() => {});
+              }}
+              onTelevision={() => {
+                if (!television) return setOpen('tv');
+                close();
+                swap('television');
+                pressTelevision('Samsung settings', 'menu').catch(() => {});
               }}
               onClose={close}
             />
@@ -377,9 +429,16 @@ const brief = (text: string) =>
   text.length > MAX_SAY ? `${text.split('. ')[0]}. Tap here for help.` : text;
 
 /** The little display: which TV, how the link is, and what was just pressed. */
-function Glass(p: { s: TvState; say: Say; radius: number; onPress: () => void }) {
-  const now = status(p.s);
-  const name = p.s.tv?.name ?? (p.s.ready ? 'No TV yet' : 'CouchPilot');
+function Glass(p: {
+  s: TvState;
+  /** The television being controlled instead of the Fire TV. */
+  television: string | null;
+  say: Say;
+  radius: number;
+  onPress: () => void;
+}) {
+  const now = p.television ? { text: 'Samsung menus', dot: COLOR.good } : status(p.s);
+  const name = p.television ?? p.s.tv?.name ?? (p.s.ready ? 'No TV yet' : 'CouchPilot');
   return (
     <Pressable
       accessibilityRole="button"

@@ -8,7 +8,7 @@ import { showFor } from '@/firetv/shows';
 import type { ByteSocket } from '@/firetv/socket';
 
 import type { Phone } from './phone';
-import { isVolumeKey } from './television';
+import { isVolumeKey, type TelevisionKey } from './television';
 
 export type SavedTv = {
   ip: string;
@@ -50,7 +50,7 @@ export type TvState = {
   found: readonly string[];
   /** When the sleep timer goes off, or null when it isn't set. */
   sleepAt: number | null;
-  /** The television that takes the volume presses itself. Null where that isn't possible. */
+  /** The television that takes volume and menu presses itself. Null where that isn't possible. */
   television: { linked: string | null } | null;
 };
 
@@ -384,6 +384,11 @@ export function createTvStore(
       if (key === 'power' || key === 'sleep') setSleep(null);
       if (television && state.television?.linked && isVolumeKey(key)) return television.press(key);
       return run((tv) => tv.press(key));
+    },
+    /** A button for the television itself, not the Fire TV. */
+    async pressTelevision(key: TelevisionKey) {
+      if (!television) throw new CommandError('Only the Mac can do this.');
+      await television.press(key);
     },
     async findTelevisions() {
       return television ? television.find() : [];

@@ -4,15 +4,25 @@ import { WebSocket } from 'ws';
 import { CommandError } from '../src/firetv/errors';
 import { findTvs, isHomeAddress } from '../src/firetv/scan';
 import type { OpenSocket } from '../src/firetv/socket';
-import type { Television, VolumeKey } from '../src/store/television';
+import type { Television, TelevisionKey } from '../src/store/television';
 
 /** Samsung's own network remote, in TVs from 2016 on. The secure port came later and uses a token. */
 const PORT = 8001;
 const SECURE_PORT = 8002;
-const KEYS: Record<VolumeKey, string> = {
+const KEYS: Record<TelevisionKey, string> = {
   volumeUp: 'KEY_VOLUP',
   volumeDown: 'KEY_VOLDOWN',
   mute: 'KEY_MUTE',
+  up: 'KEY_UP',
+  down: 'KEY_DOWN',
+  left: 'KEY_LEFT',
+  right: 'KEY_RIGHT',
+  select: 'KEY_ENTER',
+  back: 'KEY_RETURN',
+  home: 'KEY_HOME',
+  menu: 'KEY_MENU',
+  source: 'KEY_SOURCE',
+  exit: 'KEY_EXIT',
 };
 
 type Saved = { ip: string; id: string; name: string; secure: boolean; token?: string };
@@ -44,7 +54,7 @@ class Refused extends Error {}
 class NoAnswer extends Error {}
 
 const OFF =
-  "Can't reach your Samsung TV. Check that it's on. If it is, set up its volume again: tap the TV's name at the top.";
+  "Can't reach your Samsung TV. Check that it's on. If it is, set it up again: tap the TV's name at the top.";
 const DENIED =
   "Your Samsung TV didn't allow it. Try again and choose Allow on the TV. If it doesn't ask, look for Device Connection Manager in the TV's settings.";
 const ASKING =
@@ -92,8 +102,8 @@ export function createSamsung(o: SamsungOptions): Television {
   let looked = -Infinity;
 
   const save = (next: Saved | null) => {
-    saved = next;
     o.write(next && JSON.stringify(next));
+    saved = next; // Only once it's really kept.
   };
 
   /** What's at this address, or null when it isn't a Samsung TV that answers. */
@@ -123,7 +133,16 @@ export function createSamsung(o: SamsungOptions): Television {
           });
         });
       });
-      const late = setTimeout(() => req.destroy(), answerMs);
+      // Something that isn't a TV may answer in ways that never end the request.
+      const giveUp = () => {
+        req.destroy();
+        resolve(null);
+      };
+      const late = setTimeout(giveUp, answerMs);
+      req.on('upgrade', (_, socket) => {
+        socket.destroy();
+        giveUp();
+      });
       req.on('error', () => resolve(null));
       req.on('close', () => clearTimeout(late));
     });
@@ -148,7 +167,7 @@ export function createSamsung(o: SamsungOptions): Television {
           perMessageDeflate: false,
           maxPayload: 1024 * 1024,
           // The TV signs its own certificate, so there is nobody to check it with. All that passes
-          // here is volume presses and a token that only this TV accepts.
+          // here is button presses and a token that only this TV accepts.
           rejectUnauthorized: false,
         },
       );
@@ -214,6 +233,7 @@ export function createSamsung(o: SamsungOptions): Television {
     idle = setTimeout(hangUp, o.idleMs ?? 60000);
   };
   const keep = (mine: Promise<Link>) => {
+    clearTimeout(idle); // It was for the link before this one.
     link = mine;
     mine.then(
       ({ socket }) => {
@@ -271,8 +291,9 @@ export function createSamsung(o: SamsungOptions): Television {
       let why: unknown;
       for (const secure of [tv.secure, !tv.secure]) {
         const since = Date.now();
+        let made: Link | undefined;
         try {
-          const made = await open(ip, secure, undefined, approveMs);
+          made = await open(ip, secure, undefined, approveMs);
           if (await obeys(made.socket)) {
             save({ ip, id, name, secure, token: made.token });
             hangUp();
@@ -282,6 +303,7 @@ export function createSamsung(o: SamsungOptions): Television {
           made.socket.terminate();
           why ??= new Refused();
         } catch (e) {
+          made?.socket.terminate();
           // The more telling of the two problems: the other port often doesn't exist.
           if (!(why instanceof Refused)) why = e;
           const byHand = e instanceof Refused && Date.now() - since > AUTOMATIC_MS;
@@ -297,7 +319,7 @@ export function createSamsung(o: SamsungOptions): Television {
     },
 
     async press(key) {
-      if (!saved) throw new CommandError('Set up your TV volume first.');
+      if (!saved) throw new CommandError('Set up your Samsung TV first.');
       const asked = Date.now();
       let made: Link;
       try {
