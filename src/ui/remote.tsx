@@ -29,7 +29,7 @@ import {
 } from './panels';
 import { Ring } from './ring';
 import { Rocker } from './rocker';
-import { COLOR, FINISHES, gradient, RED_CAP, useMetrics } from './theme';
+import { BRASS_CAP, COLOR, FINISHES, gradient, RED_CAP, useMetrics, type Metrics } from './theme';
 
 type Open = null | 'tv' | 'talk' | 'list' | 'show' | 'sleep' | 'settings' | { app: TvApp };
 /** Longer than a double tap. */
@@ -265,6 +265,20 @@ export function Remote() {
             <View style={{ position: 'absolute', left: u(42) }}>
               <Ring press={press} m={m} f={f} />
             </View>
+            {s.tv && s.television && (
+              <Sides
+                m={m}
+                cap={f.cap}
+                television={onTelevision}
+                onFire={() => settled(leaveTelevision)}
+                onTelevision={() =>
+                  settled(() => {
+                    if (!television) setOpen('tv');
+                    else if (!onTelevision) swap('television');
+                  })
+                }
+              />
+            )}
             {CLUSTER.map(({ k, icon, at, wide }) => (
               <Key
                 key={k}
@@ -406,6 +420,36 @@ export function Remote() {
   );
 }
 
+/** Beside the ring: which one the arrows control. The lit side is the one in charge. */
+function Sides(p: {
+  m: Metrics;
+  cap: string;
+  television: boolean;
+  onFire: () => void;
+  onTelevision: () => void;
+}) {
+  const { u } = p.m;
+  const side = (text: string, label: string, lit: boolean, left: number, go: () => void) => (
+    <Key
+      m={p.m}
+      label={label}
+      text={text}
+      textStyle={[styles.side, { color: lit ? COLOR.onBrass : COLOR.legend }]}
+      background={lit ? BRASS_CAP : p.cap}
+      onLift
+      fire={async () => go()}
+      radius={u(26)}
+      style={{ position: 'absolute', left: u(left), top: 0, width: u(52), height: u(52) }}
+    />
+  );
+  return (
+    <>
+      {side('FIRE', 'Control the Fire TV', !p.television, 0, p.onFire)}
+      {side('TV', 'Control the Samsung TV', p.television, 280, p.onTelevision)}
+    </>
+  );
+}
+
 function status(s: TvState): { text: string; dot: string } {
   switch (s.status) {
     case 'connected':
@@ -496,6 +540,7 @@ const styles = StyleSheet.create({
     boxShadow:
       'inset 2px 3px 6px #000, 1px 1.5px 0px rgba(255,255,255,0.2), -1px -1px 1px rgba(0,0,0,0.5)',
   },
+  side: { fontSize: 13, fontWeight: '800', letterSpacing: 0.6 },
   lines: { flex: 1 },
   tv: { color: COLOR.soft, fontSize: 13, lineHeight: 17 },
   msgRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

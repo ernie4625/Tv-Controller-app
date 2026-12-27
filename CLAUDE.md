@@ -1,6 +1,6 @@
 # CouchPilot: iPhone remote for Fire TV
 
-**Project brief, Rev 8.** Status: IN DEVELOPMENT. ED ran Rev 2 of the Mac file at home on 24 Dec 2026: it installs, opens on his iPhone and connects to the Cube. The Power button did nothing there; it now checks whether the TV is awake and sends Sleep or Wake (untested).
+**Project brief, Rev 8.** Status: IN DEVELOPMENT. ED ran Rev 2 of the Mac file at home on 24 Dec 2026: it installs, opens on his iPhone and connects to the Cube. He has since installed Rev 3 and Rev 5. The Power button did nothing in Rev 2; it now checks whether the TV is awake and sends Sleep or Wake (untested).
 Rev 8: runs from ED's Mac mini as a home-screen web page, so no Apple membership is needed for now. Rev 7: design A chosen, screens built, app buttons recorded from the TV. Rev 6: fresh start (ED's call). Fire TV only, new name, new design, old Roku code and brand logos removed. Earlier revisions are in `docs/spec/`; bump the Rev here, never edit those.
 
 ## Goal
@@ -61,6 +61,7 @@ Later, native app: Needs the Apple Developer Program ($99/yr, not enrolled as fa
 - [ ] Arrows and OK feel immediate; Back, Home and Menu behave like the real remote
 - [ ] Play/Pause, Rewind and Fast-forward work in Netflix and Prime Video
 - [ ] Volume and Mute work, through the Cube or after tapping the TV's name › Set up my Samsung TV (Samsung's own network remote; which port this TV wants is a guess)
+- [ ] FIRE and TV beside the ring switch which one the arrows control; TV opens the setup when the Samsung isn't set up. On 27 Dec 2026 the search found no Samsung TV, probably because the TV itself isn't on the home network
 - [ ] Gear › Samsung TV settings: the arrows, OK, Back, Home and Menu steer the Samsung's own menus, Settings and Source open them, and Done gives the buttons back to the Fire TV (which screen each key opens on this TV is a guess)
 - [ ] Power switches the TV off and on
 - [ ] Sleep now and Wake up work; the sleep timer puts the TV to sleep with the phone locked

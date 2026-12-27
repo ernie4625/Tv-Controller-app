@@ -1,4 +1,5 @@
-import { get } from 'http';
+import { get, type IncomingMessage } from 'http';
+import { get as getSecure } from 'https';
 import { WebSocket } from 'ws';
 
 import { CommandError } from '../src/firetv/errors';
@@ -57,6 +58,8 @@ const OFF =
   "Can't reach your Samsung TV. Check that it's on. If it is, set it up again: tap the TV's name at the top.";
 const DENIED =
   "Your Samsung TV didn't allow it. Try again and choose Allow on the TV. If it doesn't ask, look for Device Connection Manager in the TV's settings.";
+const NEITHER =
+  "The other way didn't work either. If the TV asked and you chose Allow, tap Set up again. If not, show Claude this message.";
 const ASKING =
   "Your Samsung TV didn't answer. If it's asking to allow CouchPilot, choose Allow, then try again.";
 
@@ -94,7 +97,7 @@ export function createSamsung(o: SamsungOptions): Television {
   const approveMs = o.approveMs ?? 45000;
   const answerMs = o.answerMs ?? 4000;
   const gapMs = o.gapMs ?? 90;
-  const settleMs = o.settleMs ?? 700;
+  const settleMs = o.settleMs ?? 1800;
   let saved = readSaved(o.read());
   let link: Promise<Link> | null = null;
   let tail: Promise<unknown> = Promise.resolve();
@@ -107,9 +110,12 @@ export function createSamsung(o: SamsungOptions): Television {
   };
 
   /** What's at this address, or null when it isn't a Samsung TV that answers. */
-  const describe = (ip: string) =>
+  const describe = async (ip: string) => (await ask(ip, false)) ?? (await ask(ip, true));
+  const ask = (ip: string, overSecure: boolean) =>
     new Promise<{ ip: string; id: string; name: string; secure: boolean } | null>((resolve) => {
-      const req = get(`http://${at(ip, PORT)}/api/v2/`, (res) => {
+      const url = `://${at(ip, overSecure ? SECURE_PORT : PORT)}/api/v2/`;
+      const options = { rejectUnauthorized: false }; // See `open`. Nothing of ours is sent.
+      const answered = (res: IncomingMessage) => {
         let body = '';
         res.on('data', (d) => {
           body += d;
@@ -129,10 +135,13 @@ export function createSamsung(o: SamsungOptions): Television {
             ip,
             id: id.slice(0, 100),
             name: name.slice(0, 40) || 'Samsung TV',
-            secure: text(device?.TokenAuthSupport) === 'true',
+            secure: overSecure || text(device?.TokenAuthSupport) === 'true',
           });
         });
-      });
+      };
+      const req = overSecure
+        ? getSecure(`https${url}`, options, answered)
+        : get(`http${url}`, answered);
       // Something that isn't a TV may answer in ways that never end the request.
       const giveUp = () => {
         req.destroy();
@@ -150,8 +159,16 @@ export function createSamsung(o: SamsungOptions): Television {
   const find = async () => {
     const self = o.self();
     if (!self) throw new CommandError('Your Mac is not on your home network.');
-    const ips = await findTvs({ open: o.open, self, port: PORT });
-    return (await Promise.all(ips.map(describe))).filter((t) => t !== null);
+    const [plain, secure] = await Promise.all(
+      [PORT, SECURE_PORT].map((port) => findTvs({ open: o.open, self, port, timeoutMs: 2000 })),
+    );
+    const ips = [...new Set([...plain, ...secure])];
+    const televisions = (await Promise.all(ips.map(describe))).filter((t) => t !== null);
+    return {
+      televisions,
+      others: ips.filter((ip) => !televisions.some((t) => t.ip === ip)),
+      network: self.replace(/\.\d+$/, ''),
+    };
   };
 
   /** Resolves once the TV accepts us, which the first time waits for someone to choose Allow. */
@@ -212,10 +229,16 @@ export function createSamsung(o: SamsungOptions): Television {
         const event = parse(data.toString())?.event;
         if (event === 'ms.error' || event === 'ms.channel.unauthorized') done(false);
       });
-      click(socket, KEYS.volumeUp);
-      setTimeout(() => {
-        if (socket.readyState === socket.OPEN) click(socket, KEYS.volumeDown);
-      }, settleMs / 3);
+      // Slowly enough to see, and back to where it was.
+      const steps = [KEYS.volumeUp, KEYS.volumeUp, KEYS.volumeDown, KEYS.volumeDown];
+      steps.forEach((key, i) =>
+        setTimeout(
+          () => {
+            if (socket.readyState === socket.OPEN) click(socket, key);
+          },
+          (i * settleMs) / 5,
+        ),
+      );
     });
 
   const hangUp = () => {
@@ -256,7 +279,7 @@ export function createSamsung(o: SamsungOptions): Television {
   const lookAgain = async (tv: Saved) => {
     if (tv.token || Date.now() - looked < LOOK_AGAIN_MS) return;
     looked = Date.now();
-    const same = (await find()).find((t) => t.id === tv.id);
+    const same = (await find()).televisions.find((t) => t.id === tv.id);
     if (saved === tv && same && same.ip !== tv.ip) save({ ...tv, ip: same.ip });
   };
 
@@ -282,14 +305,21 @@ export function createSamsung(o: SamsungOptions): Television {
 
     find,
 
-    async link(ip) {
+    async link(ip, otherWay) {
       if (!isHomeAddress(ip)) throw new CommandError("That isn't a home network address.");
       const tv = await describe(ip);
-      if (!tv) throw new CommandError(OFF);
+      if (!tv) {
+        throw new CommandError(
+          `No Samsung TV answered at ${ip}. Check that the TV is on, and look up its address again.`,
+        );
+      }
       hangUp();
       const { id, name } = tv;
       let why: unknown;
-      for (const secure of [tv.secure, !tv.secure]) {
+      // Never back to the way that just moved nothing: it would look as if it worked.
+      const other = otherWay && saved?.id === id;
+      const ways = other ? [!saved!.secure] : [tv.secure, !tv.secure];
+      for (const secure of ways) {
         const since = Date.now();
         let made: Link | undefined;
         try {
@@ -306,9 +336,12 @@ export function createSamsung(o: SamsungOptions): Television {
           made?.socket.terminate();
           // The more telling of the two problems: the other port often doesn't exist.
           if (!(why instanceof Refused)) why = e;
-          const byHand = e instanceof Refused && Date.now() - since > AUTOMATIC_MS;
-          if (byHand || e instanceof NoAnswer) break;
+          const answered = e instanceof Refused || e instanceof NoAnswer;
+          if (answered && Date.now() - since > Math.min(AUTOMATIC_MS, approveMs / 2)) break;
         }
+      }
+      if (other && !(why instanceof Refused || why instanceof NoAnswer)) {
+        throw new CommandError(NEITHER);
       }
       throw explain(why);
     },

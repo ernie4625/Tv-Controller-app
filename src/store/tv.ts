@@ -8,7 +8,7 @@ import { showFor } from '@/firetv/shows';
 import type { ByteSocket } from '@/firetv/socket';
 
 import type { Phone } from './phone';
-import { isVolumeKey, type TelevisionKey } from './television';
+import { isVolumeKey, type Found, type TelevisionKey } from './television';
 
 export type SavedTv = {
   ip: string;
@@ -390,12 +390,13 @@ export function createTvStore(
       if (!television) throw new CommandError('Only the Mac can do this.');
       await television.press(key);
     },
-    async findTelevisions() {
-      return television ? television.find() : [];
-    },
-    async linkTelevision(ip: string) {
+    async findTelevisions(): Promise<Found> {
       if (!television) throw new CommandError('Only the Mac can do this.');
-      await television.link(ip);
+      return television.find();
+    },
+    async linkTelevision(ip: string, otherWay: boolean) {
+      if (!television) throw new CommandError('Only the Mac can do this.');
+      await television.link(ip.trim(), otherWay);
       set({ television: showTelevision() });
     },
     async unlinkTelevision() {

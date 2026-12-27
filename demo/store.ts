@@ -121,7 +121,11 @@ export const tvStore: TvStore = {
   pressTelevision: answer,
   async findTelevisions() {
     await wait(1200);
-    return [{ ip: '192.168.1.51', name: 'Practice Samsung' }];
+    return {
+      televisions: [{ ip: '192.168.1.51', name: 'Practice Samsung' }],
+      others: [],
+      network: '192.168.1',
+    };
   },
   async linkTelevision() {
     await wait(3000);

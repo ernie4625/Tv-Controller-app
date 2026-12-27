@@ -113,7 +113,11 @@ it('passes Samsung buttons on, and refuses made-up ones', async () => {
       wifiAddress: async () => '192.168.1.9',
       television: {
         linked: () => linked,
-        find: async () => [{ ip: '192.168.1.40', name: 'Samsung' }],
+        find: async () => ({
+          televisions: [{ ip: '192.168.1.40', name: 'Samsung' }],
+          others: [],
+          network: '192.168.1',
+        }),
         link: async () => (linked = 'Samsung'),
         unlink: () => (linked = null),
         press: async (key) => void pressed.push(key),
@@ -126,8 +130,8 @@ it('passes Samsung buttons on, and refuses made-up ones', async () => {
   await start();
   const [his, hers] = [phone(), phone()];
   await Promise.all([his.resume(), hers.resume()]);
-  const [found] = await his.findTelevisions();
-  await his.linkTelevision(found.ip);
+  const { televisions } = await his.findTelevisions();
+  await his.linkTelevision(televisions[0].ip, false);
   await until(() => hers.get().television?.linked === 'Samsung');
   await hers.press('volumeUp');
   await hers.pressTelevision('menu');

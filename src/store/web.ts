@@ -206,7 +206,7 @@ export function createWebStore(
     setFinish: (finish) => tell('setFinish', finish),
     pressTelevision: (key) => ask('pressTelevision', key),
     findTelevisions: () => ask('findTelevisions'),
-    linkTelevision: (ip) => ask('linkTelevision', ip),
+    linkTelevision: (ip, otherWay) => ask('linkTelevision', ip, otherWay),
     unlinkTelevision: () => ask('unlinkTelevision'),
   };
 }

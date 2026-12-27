@@ -7,6 +7,7 @@ import { SETTINGS, type SettingsPage } from '@/firetv/settings';
 import { findShow, nameIn, showFor } from '@/firetv/shows';
 import { runsByItself, understand, type Command } from '@/firetv/voice';
 import { tvStore, useTv } from '@/store';
+import type { Found } from '@/store/television';
 
 import { Btn, Field, Heading, Note, Panel, Problem, Row } from './panel';
 import { FINISHES } from './theme';
@@ -273,53 +274,92 @@ export function TvPanel(p: { onClose: () => void }) {
 
 /** For televisions that ignore the volume presses the Fire TV passes on, and for their own menus. */
 function TelevisionSetup(p: { linked: string | null }) {
-  const [step, setStep] = useState<'ask' | 'looking' | 'allow'>('ask');
-  const [found, setFound] = useState<{ ip: string; name: string }[] | null>(null);
+  const [step, setStep] = useState<'ask' | 'looking' | 'allow' | 'check'>('ask');
+  const [found, setFound] = useState<Found | null>(null);
+  const [address, setAddress] = useState('');
+  const last = useRef('');
   const { error, run } = useAction();
 
-  const link = async (ip: string) => {
+  const link = async (ip: string, otherWay = false) => {
+    last.current = ip;
     setStep('allow');
-    await run(() => tvStore.linkTelevision(ip));
-    setStep('ask');
-    setFound(null);
+    const ok = await run(() => tvStore.linkTelevision(ip, otherWay));
+    setStep(ok ? 'check' : 'ask');
+    if (ok) setFound(null);
   };
   const look = async () => {
     setStep('looking');
-    let all: { ip: string; name: string }[] = [];
-    const ok = await run(async () => {
+    let all: Found | null = null;
+    await run(async () => {
       all = await tvStore.findTelevisions();
     });
-    if (ok && all.length === 1) return link(all[0].ip);
-    setFound(ok ? all : null);
+    setFound(all);
+    const only = onlyOne(all);
+    if (only) return link(only);
     setStep('ask');
   };
 
+  if (step === 'check') {
+    return (
+      <>
+        <Heading>Samsung TV</Heading>
+        <Note>Did the volume on the Samsung TV just go up and back down?</Note>
+        <Btn go title="Yes, it moved" onPress={() => setStep('ask')} />
+        <Btn title="No, try another way" onPress={() => void link(last.current, true)} />
+      </>
+    );
+  }
+  const missing = found !== null && found.televisions.length === 0;
   return (
     <>
       <Heading>Samsung TV</Heading>
       {step === 'allow' ? (
         <Note>
           Look at your Samsung TV. If it asks to allow CouchPilot, choose Allow with the Samsung
-          remote, or with a USB mouse plugged into the TV. The volume then moves up and down once.
+          remote, or with a USB mouse plugged into the TV. Then watch its volume.
         </Note>
       ) : p.linked ? (
         <Note>
-          Volume and Mute go straight to {p.linked}. For its settings, tap the gear on the remote.
+          Volume and Mute go straight to {p.linked}. For its menus, tap TV next to the arrows.
         </Note>
       ) : (
-        <Note>
-          Volume buttons do nothing? This remote can control a Samsung TV itself: its volume,
-          settings and source. Turn the TV on first.
-        </Note>
+        !missing && (
+          <Note>
+            Volume buttons do nothing? This remote can control a Samsung TV itself: its volume,
+            settings and source. Turn the TV on first.
+          </Note>
+        )
       )}
       <Problem text={error} />
-      {found?.length === 0 && (
-        <Note>
-          No Samsung TV answered. Check that it’s on and connected to the same network as your Mac.
-        </Note>
+      {missing && step === 'ask' && (
+        <>
+          <Note>
+            No Samsung TV answered on your home network ({found.network}.x). The TV needs its own
+            connection to the same Wi-Fi as your Mac, even though the Fire TV does the streaming.
+          </Note>
+          <Note>
+            On the TV: Settings › General › Network › Open Network Settings. Then try again here.
+          </Note>
+          {found.others.length > 0 && (
+            <Note>Something else answered at {found.others.slice(0, 6).join(', ')}.</Note>
+          )}
+          <Note>
+            Already connected? Type its address. On the TV it’s under Network › Network Status › IP
+            Settings.
+          </Note>
+          <Row>
+            <AddressField
+              label="Samsung TV address"
+              value={address}
+              onChange={setAddress}
+              onSubmit={() => void link(address)}
+            />
+            <Btn title="Connect" disabled={!address} onPress={() => void link(address)} />
+          </Row>
+        </>
       )}
       {step === 'ask' &&
-        found?.map((t) => (
+        found?.televisions.map((t) => (
           <Btn key={t.ip} title={t.name} detail={t.ip} onPress={() => void link(t.ip)} />
         ))}
       <Btn
@@ -328,9 +368,11 @@ function TelevisionSetup(p: { linked: string | null }) {
             ? 'Looking for your TV…'
             : step === 'allow'
               ? 'Waiting for your TV…'
-              : p.linked
-                ? 'Set up again'
-                : 'Set up my Samsung TV'
+              : missing
+                ? 'Look again'
+                : p.linked
+                  ? 'Set up again'
+                  : 'Set up my Samsung TV'
         }
         disabled={step !== 'ask'}
         onPress={() => void look()}
@@ -345,14 +387,21 @@ function TelevisionSetup(p: { linked: string | null }) {
   );
 }
 
-function AddressField(p: { value: string; onChange: (v: string) => void; onSubmit: () => void }) {
+const onlyOne = (f: Found | null) => (f?.televisions.length === 1 ? f.televisions[0].ip : null);
+
+function AddressField(p: {
+  label?: string;
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+}) {
   return (
     <Field
       grow
       value={p.value}
       onChangeText={(v) => p.onChange(v.replace(',', '.'))}
-      placeholder="192.168.1.3"
-      accessibilityLabel="TV address"
+      placeholder={p.label ? '192.168.1.40' : '192.168.1.3'}
+      accessibilityLabel={p.label ?? 'TV address'}
       keyboardType="decimal-pad"
       onSubmitEditing={p.onSubmit}
     />

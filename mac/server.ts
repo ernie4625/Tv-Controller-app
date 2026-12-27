@@ -71,7 +71,7 @@ const ARGS: Record<Method, ((v: unknown) => boolean)[]> = {
   setFinish: [(v) => text(v, 20)],
   pressTelevision: [(v) => (TELEVISION_KEYS as readonly unknown[]).includes(v)],
   findTelevisions: none,
-  linkTelevision: [(v) => text(v, 40)],
+  linkTelevision: [(v) => text(v, 40), (v) => typeof v === 'boolean'],
   unlinkTelevision: none,
 };
 

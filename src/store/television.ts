@@ -23,6 +23,14 @@ export const isVolumeKey = (key: RemoteKey): key is VolumeKey =>
 export const isMenuKey = (key: RemoteKey): key is MenuKey =>
   (MENU_KEYS as readonly RemoteKey[]).includes(key);
 
+export type Found = {
+  televisions: { ip: string; name: string }[];
+  /** Addresses that answered like one, but aren't one we know. */
+  others: string[];
+  /** The network that was searched, such as "192.168.1". */
+  network: string;
+};
+
 /**
  * The television the Fire TV is plugged into. Some don't let the Fire TV change their volume, but do
  * take it, and their own menu buttons, over the home network.
@@ -30,9 +38,12 @@ export const isMenuKey = (key: RemoteKey): key is MenuKey =>
 export type Television = {
   /** The name of the one in use, or null. */
   linked(): string | null;
-  find(): Promise<{ ip: string; name: string }[]>;
-  /** The first time, waits for the user to allow it on the television. Resolves to its name. */
-  link(ip: string): Promise<string>;
+  find(): Promise<Found>;
+  /**
+   * The first time, waits for the user to allow it on the television. Then moves its volume, for the
+   * user to see. With `otherWay`, for when nothing moved, it tries only the other kind of connection.
+   */
+  link(ip: string, otherWay: boolean): Promise<string>;
   unlink(): void;
   press(key: TelevisionKey): Promise<void>;
 };
