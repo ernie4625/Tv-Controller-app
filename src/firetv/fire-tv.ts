@@ -9,6 +9,7 @@ import {
 } from './apps';
 import { utf8 } from './bytes';
 import { CommandError } from './errors';
+import { FastKeys } from './fast-keys';
 import { KEY_CODES, type RemoteKey } from './keys';
 import { showFor, type Show } from './shows';
 import { MAIN_SETTINGS, SETTINGS, type SettingsPage } from './settings';
@@ -18,6 +19,7 @@ const MAX_WAITING_KEYS = 8;
 /** A press unanswered this long means the link is dead; waiting longer only delays reconnecting. */
 const KEY_TIMEOUT_MS = 4000;
 const SWITCH_TIMEOUT_MS = 10000;
+const ALIVE_MS = 1500;
 const LIST_LIMIT = 512 * 1024;
 
 /** A connected Fire TV: turns remote actions into commands, strictly in order. */
@@ -27,12 +29,17 @@ export class FireTv {
   private switching: Promise<void> | null = null;
   private tail: Promise<unknown> = Promise.resolve();
 
+  private readonly fast: FastKeys;
+
   private constructor(
     private readonly client: AdbClient,
+    log: (line: string) => void,
     readonly name: string,
     /** Tells this TV apart from another device at the same address. Empty if it won't say. */
     readonly serial: string,
-  ) {}
+  ) {
+    this.fast = new FastKeys(client, log);
+  }
 
   static async connect(host: string, options: ConnectOptions): Promise<FireTv> {
     const client = await AdbClient.connect(host, options);
@@ -40,7 +47,8 @@ export class FireTv {
       const name = utf8(await client.shell('settings get global device_name')).trim();
       const named = name && name !== 'null' && !/error|exception/i.test(name);
       const serial = (await client.shell('getprop ro.serialno')).trim().slice(0, 64);
-      return new FireTv(client, named ? [...name].slice(0, 40).join('') : 'Fire TV', serial);
+      const title = named ? [...name].slice(0, 40).join('') : 'Fire TV';
+      return new FireTv(client, options.log ?? (() => {}), title, serial);
     } catch (e) {
       client.close();
       throw e;
@@ -55,9 +63,17 @@ export class FireTv {
     this.client.close();
   }
 
+  /** Whether the link still works. One that doesn't is closed. */
+  async isAlive(): Promise<boolean> {
+    return this.client.shell('echo', ALIVE_MS).then(
+      () => true,
+      () => false,
+    );
+  }
+
   /**
-   * Each `input` command takes the TV a noticeable moment to start, so presses made while one is
-   * running are sent together in the next.
+   * Presses made while the TV is still handling the last are sent together next. That matters most
+   * without the fast way, when the TV takes a noticeable moment to start each `input` command.
    */
   press(key: RemoteKey): Promise<void> {
     if (key === 'power' || key === 'wake') return this.switchOnOff(key);
@@ -69,7 +85,11 @@ export class FireTv {
     const codes = [code];
     const sent = this.enqueue(async () => {
       if (this.batch?.codes === codes) this.batch = null;
-      await this.client.shell(`input keyevent ${codes.join(' ')}`, KEY_TIMEOUT_MS);
+      const done = this.fast.ready ? await this.fast.press(codes, KEY_TIMEOUT_MS) : 0;
+      const rest = codes.slice(done);
+      if (rest.length) {
+        await this.client.shell(`input keyevent ${rest.join(' ')}`, KEY_TIMEOUT_MS);
+      }
     });
     this.batch = { codes, sent };
     return sent;

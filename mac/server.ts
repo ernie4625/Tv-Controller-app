@@ -92,6 +92,7 @@ export type ServerOptions = {
   /** This Mac's name on the home network, such as "Mac-mini.local". */
   name: () => string; // Slow to look up, so only the setup page asks.
   heartbeatMs?: number;
+  staleMs?: number;
 };
 
 /** The built page, read once, so that many requests at once share a single copy. */
@@ -128,6 +129,7 @@ export function createRemoteServer({
   web,
   name,
   heartbeatMs = HEARTBEAT_MS,
+  staleMs = STALE_MS,
 }: ServerOptions) {
   const digest = (s: string) => createHash('sha256').update(s).digest();
   const isSecret = (s: unknown) =>
@@ -174,11 +176,9 @@ export function createRemoteServer({
 
   /** Someone picked up a phone: make sure the TV link is really alive before they press anything. */
   const wake = () => {
-    const alone = pages.size === 1;
-    if (alone && store.get().status === 'connected' && Date.now() - lastUse > STALE_MS)
-      store.pause();
+    const unsure = Date.now() - lastUse > staleMs;
     lastUse = Date.now();
-    void store.resume();
+    void store.resume(unsure);
   };
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 8192 });

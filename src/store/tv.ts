@@ -112,6 +112,8 @@ export function createTvStore(
   /** The user is waiting for the attempt in progress. */
   let awaited = false;
   let search: { aborted: boolean } | null = null;
+  /** Finding out whether a link nobody used for a while still works. */
+  let checking: Promise<unknown> | null = null;
   let sleepTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
 
@@ -251,6 +253,7 @@ export function createTvStore(
 
   /** Runs an action, first reconnecting if the link dropped since the last one. */
   const run = async <T>(action: (tv: FireTv) => Promise<T>): Promise<T> => {
+    if (checking) await checking;
     if (!device) {
       if (!state.tv) throw new CommandError('Connect your Fire TV first.');
       tries = 0;
@@ -300,8 +303,11 @@ export function createTvStore(
       };
     },
 
-    /** Call at launch and whenever the app returns to the screen. */
-    async resume() {
+    /**
+     * Call at launch and whenever the app returns to the screen. `unsure` means the link has been idle
+     * so long that it may have died unnoticed. Keeping one that still works keeps the buttons fast.
+     */
+    async resume(unsure = false) {
       if (!state.ready) {
         const [tv, remote] = await Promise.all([phone.load(), phone.loadRemote()]);
         set({ ready: true, tv: state.tv ?? tv, remote: remote ?? state.remote });
@@ -319,6 +325,11 @@ export function createTvStore(
           return;
         }
         set({ status: 'off' });
+      }
+      if (unsure && device && !checking) {
+        const mine = device.isAlive().finally(() => (checking = null));
+        checking = mine;
+        await mine;
       }
       if (state.tv && !device && !connecting) await connect(state.tv.ip, 'auto').catch(() => {});
       // Creating the key is slow, so start before the user needs it.

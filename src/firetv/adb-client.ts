@@ -35,7 +35,16 @@ type Stream = {
   size: number;
   limit: number;
   finish: (error?: AdbError) => void;
+  /** Set on a stream that stays open. */
+  live?: {
+    heard: (data: Uint8Array) => void;
+    /** The TV is ready for more. False when it had nothing to be ready for. */
+    taken: () => boolean;
+  };
 };
+
+/** A command that keeps running, reading what we write and answering in lines. */
+export type LiveShell = { write(text: string): void; close(): void };
 
 /** Plenty for the short replies most commands give. */
 const DEFAULT_OUTPUT = 64 * 1024;
@@ -119,6 +128,62 @@ export class AdbClient {
     });
   }
 
+  /** `onEnd` is called once, when the command or the connection ends. Never before this returns. */
+  live(command: string, onLine: (line: string) => void, onEnd: () => void): LiveShell {
+    const id = this.nextId++;
+    let queued = '';
+    /** The TV takes one packet at a time, and says when it's ready for the next. */
+    let busy = true;
+    let partial = '';
+    const stream: Stream = {
+      remoteId: 0,
+      chunks: [],
+      size: 0,
+      limit: DEFAULT_OUTPUT,
+      finish: () => {
+        if (this.streams.delete(id)) onEnd();
+      },
+      live: {
+        heard: (data) => {
+          const lines = (partial + bytesToBinary(data)).split('\n');
+          partial = lines.pop()!;
+          lines.forEach((l) => onLine(l.trim()));
+        },
+        taken: () => {
+          if (!busy) return false;
+          busy = false;
+          flush();
+          return true;
+        },
+      },
+    };
+    const flush = () => {
+      if (busy || !queued) return;
+      busy = true;
+      const text = queued;
+      queued = '';
+      stream.size = 0; // What it may answer is limited per message, not for as long as it runs.
+      this.send(CMD.WRTE, id, stream.remoteId, binaryToBytes(text));
+    };
+    if (this.closed) {
+      void Promise.resolve().then(onEnd);
+      return { write: () => {}, close: () => {} };
+    }
+    this.streams.set(id, stream);
+    this.send(CMD.OPEN, id, 0, binaryToBytes(`shell:${command}\0`));
+    return {
+      write: (text) => {
+        if (!this.streams.has(id)) return;
+        queued += text;
+        flush();
+      },
+      close: () => {
+        if (this.streams.has(id) && stream.remoteId) this.send(CMD.CLSE, id, stream.remoteId);
+        stream.finish();
+      },
+    };
+  }
+
   private handshake(o: ConnectOptions, log: (line: string) => void): Promise<void> {
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout>;
@@ -200,8 +265,10 @@ export class AdbClient {
     const stream = this.streams.get(p.arg1);
     switch (p.command) {
       case CMD.OKAY:
-        if (stream && stream.remoteId === 0 && p.arg0 !== 0) stream.remoteId = p.arg0;
-        else this.stray();
+        if (stream && stream.remoteId === 0 && p.arg0 !== 0) {
+          stream.remoteId = p.arg0;
+          stream.live?.taken();
+        } else if (p.arg0 !== stream?.remoteId || !stream.live?.taken()) this.stray();
         break;
       case CMD.WRTE:
         if (!stream) {
@@ -214,8 +281,9 @@ export class AdbClient {
           this.shutdown(new AdbError('unsupported', 'reply too long'));
           break;
         }
-        stream.chunks.push(p.data);
         this.send(CMD.OKAY, p.arg1, p.arg0);
+        if (stream.live) stream.live.heard(p.data);
+        else stream.chunks.push(p.data);
         break;
       case CMD.CLSE:
         if (!stream) {

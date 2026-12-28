@@ -41,6 +41,9 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
     floodWith: CMD.WRTE as number,
     prompts: 0,
     delayMs: 0,
+    /** Runs our key-presser, and answers each key it's given. Null stands for the program ending. */
+    fast: null as ((code: string) => string | null) | null,
+    fastKeys: [] as string[],
     sockets: new Set<Socket>(),
     port: 0,
     dropAll() {
@@ -61,6 +64,8 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
     let token = randomBytes(20);
     let online = false;
     let remote = 100;
+    /** Our key-presser's streams, by the TV's number for them. */
+    const live = new Map<number, number>();
     const send = (c: number, a: number, b: number, d: Uint8Array = Buffer.alloc(0)) => {
       const out = Buffer.from(encodePacket(c, a, b, d));
       if (!tv.chunk) socket.write(out);
@@ -107,6 +112,13 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
             .replace(/\0$/, '');
           tv.commands.push(cmd);
           const id = ++remote;
+          if (tv.fast && cmd.includes('app_process')) {
+            live.set(id, p.arg0);
+            send(CMD.OKAY, id, p.arg0);
+            send(CMD.WRTE, id, p.arg0, Buffer.from('ready\n'));
+            for (let i = 0; i < tv.flood; i++) send(tv.floodWith, id, p.arg0);
+            continue;
+          }
           setTimeout(() => {
             send(CMD.OKAY, id, p.arg0);
             for (let i = 0; i < tv.flood; i++) send(tv.floodWith, id, p.arg0);
@@ -116,6 +128,19 @@ export async function startFakeTv(run: (cmd: string) => string = () => '') {
             }
             send(CMD.CLSE, id, p.arg0);
           }, tv.delayMs);
+        } else if (p.command === CMD.WRTE && live.has(p.arg1)) {
+          const [id, ours] = [p.arg1, p.arg0];
+          send(CMD.OKAY, id, ours);
+          for (const code of Buffer.from(p.data).toString('latin1').trim().split('\n')) {
+            const reply = tv.fast?.(code) ?? null;
+            if (reply === null) {
+              live.delete(id);
+              send(CMD.CLSE, id, ours);
+              break;
+            }
+            tv.fastKeys.push(code);
+            if (reply) send(CMD.WRTE, id, ours, Buffer.from(reply));
+          }
         }
       }
     });

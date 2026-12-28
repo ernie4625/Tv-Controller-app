@@ -139,6 +139,77 @@ it('never lets a key overtake text or an app launch', async () => {
   ]);
 });
 
+describe('the fast way', () => {
+  const on = () => until(() => store.get().log.includes('Fast buttons: on'));
+
+  it('presses through the program on the TV, in order and between other commands', async () => {
+    tv.fast = () => 'ok\n';
+    await store.connect(IP);
+    await on();
+    await Promise.all([
+      store.press('up'),
+      store.press('right'),
+      store.typeText('news'),
+      store.press('enter'),
+    ]);
+    expect(tv.fastKeys).toEqual(['19', '22', '66']);
+    expect(inputs()).toEqual([`input text 'news'`]);
+    for (let i = 0; i < 10; i++) await store.press('down');
+    expect(store.get().log.at(-1)).toMatch(/^Each press takes about \d+ ms$/);
+    // Everything after the start command is numbers; nothing typed ever goes this way.
+    expect(tv.fastKeys.every((k) => /^\d+$/.test(k))).toBe(true);
+  });
+
+  it('sends exactly the presses that were lost when the program ends, then goes on the old way', async () => {
+    let left = 2;
+    tv.fast = () => (left-- > 0 ? 'ok\n' : null);
+    await store.connect(IP);
+    await on();
+    tv.delayMs = 20;
+    await Promise.all(['up', 'down', 'left', 'right'].map((k) => store.press(k as 'up')));
+    expect(tv.fastKeys).toEqual(['19', '20']);
+    expect(inputs()).toEqual(['input keyevent 21 22']);
+    await store.press('select');
+    expect(inputs().at(-1)).toBe('input keyevent 23');
+    expect(store.get().log.at(-1)).toBe('Fast buttons: stopped');
+  });
+
+  it('keeps a link that still works after a long pause, and replaces one that does not', async () => {
+    tv.fast = () => 'ok\n';
+    await store.connect(IP);
+    await on();
+    await Promise.all([store.resume(true), store.press('up')]);
+    expect(tv.fastKeys).toEqual(['19']);
+    expect(tv.commands.filter((c) => c.includes('app_process'))).toHaveLength(1);
+
+    tv.mute = true; // Gone without a word, as after a Wi-Fi drop.
+    const [, pressed] = [store.resume(true), store.press('down')];
+    const stop = store.subscribe(() => (tv.mute = store.get().status === 'connected'));
+    await until(() => !tv.mute);
+    stop();
+    await pressed;
+    expect(store.get().status).toBe('connected');
+    expect(tv.prompts).toBe(1);
+    expect([...tv.fastKeys, ...inputs()].filter((k) => k.endsWith('20'))).toHaveLength(1);
+  });
+
+  it('hangs up on a TV that floods the open program', async () => {
+    tv.fast = () => 'ok\n';
+    tv.flood = 500;
+    tv.floodWith = 0x59414b4f; // OKAY
+    store = makeStore([]);
+    await store.connect(IP).catch(() => {});
+    await until(() => store.get().status === 'error');
+  });
+
+  it('works as before on a TV that cannot run it, whatever that TV says', async () => {
+    await store.connect(IP);
+    await until(() => store.get().log.includes('Fast buttons: not on this TV'));
+    await store.press('up');
+    expect(inputs()).toEqual(['input keyevent 19']);
+  });
+});
+
 it('shows accented TV names correctly', async () => {
   tvName = 'José’s TV\n';
   await store.connect(IP);

@@ -1,6 +1,6 @@
 # CouchPilot: iPhone remote for Fire TV
 
-**Project brief, Rev 8.** Status: IN DEVELOPMENT. ED ran Rev 2 of the Mac file at home on 24 Dec 2026: it installs, opens on his iPhone and connects to the Cube. He has since installed Rev 3 and Rev 5. The Power button did nothing in Rev 2; it now checks whether the TV is awake and sends Sleep or Wake (untested).
+**Project brief, Rev 8.** Status: IN DEVELOPMENT. ED ran Rev 2 of the Mac file at home on 24 Dec 2026: it installs, opens on his iPhone and connects to the Cube. He has since installed Rev 3 and Rev 5. On 28 Dec 2026, on Rev 6, he said everything works, but that presses feel slow; Rev 7 is meant to fix that (untested on the Cube). The Power button did nothing in Rev 2; it now checks whether the TV is awake and sends Sleep or Wake (untested).
 Rev 8: runs from ED's Mac mini as a home-screen web page, so no Apple membership is needed for now. Rev 7: design A chosen, screens built, app buttons recorded from the TV. Rev 6: fresh start (ED's call). Fire TV only, new name, new design, old Roku code and brand logos removed. Earlier revisions are in `docs/spec/`; bump the Rev here, never edit those.
 
 ## Goal
@@ -28,6 +28,7 @@ Not now: Roku and other TVs, Android, payments, App Store listing.
 ## Code map
 
 - `src/firetv/`: everything that talks to the TV. No React in here. `socket.ts` is the seam between the real iPhone socket and tests
+- `cube/`: `Keys.java`, a tiny program the app runs on the Fire TV while connected, because Android's own `input` command starts from scratch for every press. After changing it, run `cube/build.sh`. `src/firetv/fast-keys.ts` starts it; without it, presses go the old, slow way
 - `src/store/`: the saved TV, connection state, reconnecting. `phone.ts` is the only file that touches iPhone storage
 - `src/ui/`: the remote and its panels. `theme.ts` holds colors and sizes. `src/app/` only connects them to the app's lifecycle
 - `mac/`: the helper: `server.ts` (page, secret, requests), `disk.ts` (what the iPhone keeps in its keychain), `samsung.ts` (volume and menu buttons straight to a Samsung TV), `install.sh`. It runs the same store as the app; `src/store/web.ts` mirrors that store in the page
@@ -58,6 +59,7 @@ Later, native app: Needs the Apple Developer Program ($99/yr, not enrolled as fa
 - [ ] The remote still works after the Mac restarts, before anyone logs in (with FileVault on: after unlocking the Mac once)
 - [ ] Search finds the Cube, or the typed address connects
 - [ ] The TV asks for approval once; "Always allow" still holds after restarting the app and the Cube
+- [ ] TV's name › Connection details says "Fast buttons: on" and, after ten presses, how long each takes
 - [ ] Arrows and OK feel immediate; Back, Home and Menu behave like the real remote
 - [ ] Play/Pause, Rewind and Fast-forward work in Netflix and Prime Video
 - [ ] Volume and Mute work, through the Cube or after tapping the TV's name › Set up my Samsung TV (Samsung's own network remote; which port this TV wants is a guess)
