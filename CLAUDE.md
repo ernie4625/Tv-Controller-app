@@ -63,6 +63,7 @@ Later, native app: Needs the Apple Developer Program ($99/yr, not enrolled as fa
 - [ ] Arrows and OK feel immediate; Back, Home and Menu behave like the real remote
 - [ ] Play/Pause, Rewind and Fast-forward work in Netflix and Prime Video
 - [ ] Volume and Mute work, through the Cube or after tapping the TV's name › Set up my Samsung TV (Samsung's own network remote; which port this TV wants is a guess)
+- [ ] The first press on the TV side works right after opening the app and after a break. On 30 Dec 2026 it said "Can't reach your Samsung TV" for a few seconds, then worked; Rev 8 of the Mac file keeps trying, connects early and holds the link longer
 - [ ] FIRE and TV beside the ring switch which one the arrows control; TV opens the setup when the Samsung isn't set up. On 27 Dec 2026 the search found no Samsung TV, probably because the TV itself isn't on the home network
 - [ ] Gear › Samsung TV settings: the arrows, OK, Back, Home and Menu steer the Samsung's own menus, Settings and Source open them, and Done gives the buttons back to the Fire TV (which screen each key opens on this TV is a guess)
 - [ ] Power switches the TV off and on

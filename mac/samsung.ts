@@ -43,6 +43,10 @@ export type SamsungOptions = {
   gapMs?: number;
   settleMs?: number;
   idleMs?: number;
+  /** How long to keep trying to reach the TV. */
+  patienceMs?: number;
+  lateMs?: number;
+  pingMs?: number;
 };
 
 /** A press held up longer than this is dropped, or impatient taps would all land at once. */
@@ -50,12 +54,21 @@ const LATE_MS = 3000;
 /** A refusal this quick came from the TV itself, not from someone reading its question. */
 const AUTOMATIC_MS = 1000;
 const LOOK_AGAIN_MS = 60000;
+const AGAIN_MS = 400;
+const PING_MS = 10000;
+const RECENT_MS = 60000;
+/** How long an unused link stays open: longer when the TV proves now and then that it's there. */
+const IDLE_MS = 60000;
+const IDLE_ALIVE_MS = 10 * 60000;
 
 class Refused extends Error {}
 class NoAnswer extends Error {}
+/** The TV itself said no or left it open, and may have asked the user. Calling again would ask again. */
+const isAnswer = (e: unknown) => e instanceof Refused || e instanceof NoAnswer;
 
 const OFF =
   "Can't reach your Samsung TV. Check that it's on. If it is, set it up again: tap the TV's name at the top.";
+const CONNECTING = 'Still connecting to your Samsung TV. Try again in a few seconds.';
 const DENIED =
   "Your Samsung TV didn't allow it. Try again and choose Allow on the TV. If it doesn't ask, look for Device Connection Manager in the TV's settings.";
 const NEITHER =
@@ -98,11 +111,23 @@ export function createSamsung(o: SamsungOptions): Television {
   const answerMs = o.answerMs ?? 4000;
   const gapMs = o.gapMs ?? 90;
   const settleMs = o.settleMs ?? 1800;
+  const patienceMs = o.patienceMs ?? 12000;
+  const lateMs = o.lateMs ?? LATE_MS;
   let saved = readSaved(o.read());
   let link: Promise<Link> | null = null;
   let tail: Promise<unknown> = Promise.resolve();
   let idle: ReturnType<typeof setTimeout> | undefined;
   let looked = -Infinity;
+  /** Changes when a link, or the wait for one, is given up. */
+  let round = 0;
+  /** Why the last try to reach the TV failed, until one works. */
+  let why: { error: unknown; at: number } | null = null;
+  /** Someone pressed a button while the TV was being called, so a failure has been noticed. */
+  let awaited = false;
+  /** Setups in progress. The TV may be asking the user, and a second call would ask again. */
+  let settingUp = 0;
+  /** The TV answers our pings on this link. */
+  let answers = false;
 
   const save = (next: Saved | null) => {
     o.write(next && JSON.stringify(next));
@@ -188,12 +213,15 @@ export function createSamsung(o: SamsungOptions): Television {
           rejectUnauthorized: false,
         },
       );
+      let opened = false;
       const fail = (e: Error) => {
         clearTimeout(late);
-        reject(e);
+        // A TV that takes the call and then hangs up has still answered.
+        reject(opened && !(e instanceof Refused) ? new NoAnswer() : e);
         socket.terminate();
       };
       const late = setTimeout(() => fail(new NoAnswer()), waitMs);
+      socket.on('open', () => (opened = true));
       socket.on('error', fail);
       socket.on('close', () => fail(new Error('closed')));
       socket.on('message', (data) => {
@@ -243,6 +271,7 @@ export function createSamsung(o: SamsungOptions): Television {
 
   const hangUp = () => {
     clearTimeout(idle);
+    round++;
     const old = link;
     link = null;
     void old?.then(
@@ -253,16 +282,31 @@ export function createSamsung(o: SamsungOptions): Television {
   /** A link left open could die unnoticed when the TV is switched off, and swallow a press. */
   const hangUpLater = () => {
     clearTimeout(idle);
-    idle = setTimeout(hangUp, o.idleMs ?? 60000);
+    idle = setTimeout(hangUp, answers ? IDLE_ALIVE_MS : (o.idleMs ?? IDLE_MS));
   };
   const keep = (mine: Promise<Link>) => {
     clearTimeout(idle); // It was for the link before this one.
     link = mine;
+    answers = false;
     mine.then(
       ({ socket }) => {
         if (link !== mine) return;
         hangUpLater();
+        let heard = true;
+        const beat = setInterval(() => {
+          // Only a TV that used to answer can be judged by its silence.
+          if (answers && !heard) socket.terminate();
+          else socket.ping();
+          heard = false;
+        }, o.pingMs ?? PING_MS);
+        socket.on('pong', () => {
+          heard = true;
+          if (answers || link !== mine) return;
+          answers = true;
+          hangUpLater();
+        });
         socket.on('close', () => {
+          clearInterval(beat);
           if (link === mine) link = null;
         });
       },
@@ -283,21 +327,127 @@ export function createSamsung(o: SamsungOptions): Television {
     if (saved === tv && same && same.ip !== tv.ip) save({ ...tv, ip: same.ip });
   };
 
+  /**
+   * Keeps trying for a while: a TV that was just switched on, or whose Wi-Fi dozed off, misses the
+   * first calls. Not after an answer, though: it may have asked the user something, and trying again
+   * would ask again.
+   */
+  const knock = async (tv: Saved): Promise<Link> => {
+    const mine = round;
+    const until = Date.now() + patienceMs;
+    for (;;) {
+      if (mine !== round || saved?.id !== tv.id) throw new Error('no longer wanted');
+      try {
+        const left = until - Date.now();
+        return await open(saved.ip, saved.secure, saved.token, Math.max(answerMs, left));
+      } catch (e) {
+        if (isAnswer(e) || Date.now() > until) throw e;
+        if (saved) lookAgain(saved).catch(() => {});
+        await new Promise((r) => setTimeout(r, AGAIN_MS));
+      }
+    }
+  };
+
   const reach = (tv: Saved): Promise<Link> => {
     if (link) return link;
-    const mine = open(tv.ip, tv.secure, tv.token, answerMs);
+    const mine = knock(tv);
+    const asked = round;
+    awaited = false;
     keep(mine);
     mine
       .then(
         ({ token }) => {
-          if (saved === tv && token !== tv.token) save({ ...tv, token });
+          if (asked !== round) return;
+          why = null;
+          if (saved?.id === tv.id && token !== saved.token) save({ ...saved, token });
         },
-        (e) => (e instanceof Refused ? undefined : lookAgain(tv)),
+        (e) => {
+          if (asked === round && (awaited || isAnswer(e))) why = { error: e, at: Date.now() };
+        },
       )
       .catch(() => {
-        // Not saved or not found: the press itself has already succeeded or failed.
+        // Not saved: the TV may ask again next time.
       });
     return mine;
+  };
+
+  /** As `reach`, but replaces a link that is on its way out. */
+  const reachOpen = async (tv: Saved): Promise<Link> => {
+    const mine = reach(tv);
+    awaited = true;
+    const made = await mine;
+    if (made.socket.readyState === made.socket.OPEN) return made;
+    if (link === mine) link = null;
+    made.socket.terminate();
+    const next = reach(tv);
+    awaited = true;
+    return next;
+  };
+
+  /** The link, if it's there soon enough for a press made at `asked`. */
+  const soon = async (asked: number): Promise<Link> => {
+    if (!saved) throw new CommandError('Set up your Samsung TV first.');
+    // The answer to an earlier press counts for the ones that waited behind it.
+    if (why && isAnswer(why.error) && why.at >= asked) throw explain(why.error);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        // Trying goes on, so the next press may work. Unless it just went on and on for nothing.
+        () => {
+          const recent = why && Date.now() - why.at < RECENT_MS;
+          reject(recent ? explain(why!.error) : new CommandError(CONNECTING));
+        },
+        Math.max(0, asked + lateMs - Date.now()),
+      );
+    });
+    try {
+      return await Promise.race([reachOpen(saved), late]);
+    } catch (e) {
+      throw e instanceof CommandError ? e : explain(e);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const setUp = async (ip: string, otherWay: boolean): Promise<string> => {
+    if (!isHomeAddress(ip)) throw new CommandError("That isn't a home network address.");
+    const tv = await describe(ip);
+    if (!tv) {
+      throw new CommandError(
+        `No Samsung TV answered at ${ip}. Check that the TV is on, and look up its address again.`,
+      );
+    }
+    hangUp();
+    const { id, name } = tv;
+    let problem: unknown;
+    // Never back to the way that just moved nothing: it would look as if it worked.
+    const other = otherWay && saved?.id === id;
+    const ways = other ? [!saved!.secure] : [tv.secure, !tv.secure];
+    for (const secure of ways) {
+      const since = Date.now();
+      let made: Link | undefined;
+      try {
+        made = await open(ip, secure, undefined, approveMs);
+        if (await obeys(made.socket)) {
+          save({ ip, id, name, secure, token: made.token });
+          hangUp();
+          why = null;
+          keep(Promise.resolve(made));
+          return name;
+        }
+        made.socket.terminate();
+        problem ??= new Refused();
+      } catch (e) {
+        made?.socket.terminate();
+        // The more telling of the two problems: the other port often doesn't exist.
+        if (!(problem instanceof Refused)) problem = e;
+        if (isAnswer(e) && Date.now() - since > Math.min(AUTOMATIC_MS, approveMs / 2)) break;
+      }
+    }
+    if (other && !isAnswer(problem)) {
+      throw new CommandError(NEITHER);
+    }
+    throw explain(problem);
   };
 
   return {
@@ -306,70 +456,37 @@ export function createSamsung(o: SamsungOptions): Television {
     find,
 
     async link(ip, otherWay) {
-      if (!isHomeAddress(ip)) throw new CommandError("That isn't a home network address.");
-      const tv = await describe(ip);
-      if (!tv) {
-        throw new CommandError(
-          `No Samsung TV answered at ${ip}. Check that the TV is on, and look up its address again.`,
-        );
+      settingUp++;
+      try {
+        return await setUp(ip, otherWay);
+      } finally {
+        settingUp--;
       }
-      hangUp();
-      const { id, name } = tv;
-      let why: unknown;
-      // Never back to the way that just moved nothing: it would look as if it worked.
-      const other = otherWay && saved?.id === id;
-      const ways = other ? [!saved!.secure] : [tv.secure, !tv.secure];
-      for (const secure of ways) {
-        const since = Date.now();
-        let made: Link | undefined;
-        try {
-          made = await open(ip, secure, undefined, approveMs);
-          if (await obeys(made.socket)) {
-            save({ ip, id, name, secure, token: made.token });
-            hangUp();
-            keep(Promise.resolve(made));
-            return name;
-          }
-          made.socket.terminate();
-          why ??= new Refused();
-        } catch (e) {
-          made?.socket.terminate();
-          // The more telling of the two problems: the other port often doesn't exist.
-          if (!(why instanceof Refused)) why = e;
-          const answered = e instanceof Refused || e instanceof NoAnswer;
-          if (answered && Date.now() - since > Math.min(AUTOMATIC_MS, approveMs / 2)) break;
-        }
-      }
-      if (other && !(why instanceof Refused || why instanceof NoAnswer)) {
-        throw new CommandError(NEITHER);
-      }
-      throw explain(why);
     },
 
     unlink() {
       hangUp();
+      why = null;
       save(null);
     },
 
-    async press(key) {
-      if (!saved) throw new CommandError('Set up your Samsung TV first.');
+    warm() {
+      // Not when the TV said no or left a question open: that would bring its question up again.
+      if (!saved || settingUp || isAnswer(why?.error)) return;
+      if (link) hangUpLater();
+      reach(saved).catch(() => {});
+    },
+
+    press(key) {
       const asked = Date.now();
-      let made: Link;
-      try {
-        made = await reach(saved);
-      } catch (e) {
-        throw explain(e);
-      }
-      if (Date.now() - asked > LATE_MS) {
-        throw new CommandError('Your Samsung TV was slow to answer. Press again.');
-      }
       const sent = tail.then(async () => {
-        if (made.socket.readyState !== made.socket.OPEN) throw new CommandError(OFF);
-        click(made.socket, KEYS[key]);
+        const { socket } = await soon(asked);
+        if (socket.readyState !== socket.OPEN) throw new CommandError(CONNECTING);
+        click(socket, KEYS[key]);
+        hangUpLater();
         await new Promise((r) => setTimeout(r, gapMs));
       });
       tail = sent.catch(() => {});
-      hangUpLater();
       return sent;
     },
   };

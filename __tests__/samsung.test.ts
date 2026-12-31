@@ -46,13 +46,18 @@ async function startSamsung() {
     deaf: false,
     /** Its secure port doesn't exist. */
     plainOnly: false,
+    /** Not on the network yet. */
+    asleep: false,
+    /** Takes the call, then hangs up without a word. */
+    curt: false,
+    calls: 0,
     known: false,
     prompts: 0,
     keys: [] as string[],
     ports: [] as string[],
     links: new Set<WebSocket>(),
     at: (ip: string, port: number) =>
-      ip === tv.ip && !(tv.plainOnly && port === 8002)
+      !tv.asleep && ip === tv.ip && !(tv.plainOnly && port === 8002)
         ? `127.0.0.1:${portOf(port === 8001 ? http : https)}`
         : '127.0.0.1:1',
     stop: async () => {
@@ -84,6 +89,8 @@ async function startSamsung() {
       const url = new URL(req.url ?? '', 'http://tv');
       if (url.pathname !== '/api/v2/channels/samsung.remote.control') return void socket.destroy();
       sockets.handleUpgrade(req, socket, head, (s) => {
+        tv.calls++;
+        if (tv.curt) return void s.close();
         tv.ports.push(secure ? 'secure' : 'plain');
         tv.links.add(s);
         s.on('close', () => tv.links.delete(s));
@@ -142,6 +149,8 @@ const samsung = (more: Partial<SamsungOptions> = {}) => {
     answerMs: 200,
     gapMs: 5,
     settleMs: 60,
+    patienceMs: 900,
+    lateMs: 700,
     ...more,
   });
   made.push(t);
@@ -275,6 +284,131 @@ it('reconnects after the TV drops the link, and lets go when unused', async () =
   expect(tv.keys.slice(-3)).toEqual(['KEY_MUTE', 'KEY_MUTE', 'KEY_MUTE']);
 });
 
+it('gets the press through when the TV needs a moment, and warns only while it tries', async () => {
+  const t = samsung({ patienceMs: 1500 });
+  await t.link(IP, false);
+  tv.links.forEach((l) => l.terminate());
+  tv.asleep = true;
+  await wait(20);
+  tv.keys = [];
+  setTimeout(() => (tv.asleep = false), 200);
+  await Promise.all([t.press('up'), t.press('down')]);
+  await wait(20);
+  expect(tv.keys).toEqual(['KEY_UP', 'KEY_DOWN']);
+
+  tv.links.forEach((l) => l.terminate());
+  tv.asleep = true;
+  await wait(20);
+  await expect(t.press('left')).rejects.toThrow('Still connecting');
+  tv.asleep = false;
+  await wait(500); // It went on trying, and never sends the press the user was told had failed.
+  expect(tv.links.size).toBe(1);
+  await t.press('right');
+  await wait(20);
+  expect(tv.keys).toEqual(['KEY_UP', 'KEY_DOWN', 'KEY_RIGHT']);
+});
+
+it('connects before the first press, but never brings the TV’s question back up', async () => {
+  await samsung().link(IP, false);
+  const t = samsung();
+  t.warm();
+  t.warm();
+  await wait(100);
+  expect(tv.ports).toEqual(['plain', 'plain']);
+  await t.press('mute');
+  expect(tv.ports).toHaveLength(2);
+
+  tv.known = false; // Someone removed us in the TV's settings.
+  tv.choice = 'deny';
+  const refused = samsung();
+  refused.warm();
+  await wait(100);
+  expect(tv.prompts).toBe(2);
+  refused.warm();
+  await wait(100);
+  expect(tv.prompts).toBe(2);
+});
+
+it('asks the user once, however many presses were waiting', async () => {
+  await samsung().link(IP, false);
+  tv.known = false;
+  tv.choice = 'deny';
+  tv.thinkMs = 100;
+  tv.prompts = 0;
+  const t = samsung();
+  const taps = (['up', 'up', 'down', 'select'] as const).map((k) => t.press(k));
+  for (const tap of taps) await expect(tap).rejects.toThrow("didn't allow it");
+  expect(tv.prompts).toBe(1);
+});
+
+it('leaves the TV alone while it is being set up again', async () => {
+  const t = samsung();
+  await t.link(IP, false);
+  tv.links.forEach((l) => l.terminate());
+  tv.known = false;
+  tv.prompts = 0;
+  tv.thinkMs = 150;
+  await wait(20);
+  const again = t.link(IP, false);
+  await wait(60);
+  t.warm();
+  await again;
+  expect(tv.prompts).toBe(1);
+});
+
+it('does not keep calling a TV that hangs up on us', async () => {
+  await samsung().link(IP, false);
+  tv.curt = true;
+  tv.calls = 0;
+  const t = samsung({ patienceMs: 1500 });
+  t.warm();
+  await wait(900);
+  t.warm();
+  await wait(100);
+  expect(tv.calls).toBe(1);
+});
+
+it('says it is still connecting when only opening the remote had failed so far', async () => {
+  await samsung().link(IP, false);
+  tv.asleep = true;
+  const t = samsung({ patienceMs: 100, lateMs: 100 });
+  t.warm();
+  await wait(700);
+  await expect(t.press('up')).rejects.toThrow('Still connecting');
+  await wait(700);
+  await expect(t.press('up')).rejects.toThrow("Can't reach your Samsung TV");
+});
+
+it('replaces a link the TV is closing slowly', async () => {
+  const t = samsung();
+  await t.link(IP, false);
+  tv.keys = [];
+  const [old] = tv.links;
+  old.pause();
+  old.close(); // Our side answers, but the TV never finishes.
+  await wait(50);
+  await t.press('mute');
+  await wait(20);
+  expect(tv.keys).toEqual(['KEY_MUTE']);
+  old.terminate();
+});
+
+it('keeps a link that proves it works, and replaces one that went silent', async () => {
+  const t = samsung({ idleMs: 60, pingMs: 25 });
+  await t.link(IP, false);
+  await wait(200);
+  expect(tv.links.size).toBe(1);
+  tv.keys = [];
+  const [old] = tv.links;
+  old.pause(); // Gone without a word.
+  await wait(120);
+  await t.press('mute');
+  await wait(20);
+  expect(tv.keys).toEqual(['KEY_MUTE']);
+  expect(tv.ports).toHaveLength(2);
+  old.terminate();
+});
+
 it('never lets the last link’s idle timer close the next one', async () => {
   const t = samsung({ idleMs: 100 });
   await t.link(IP, false);
@@ -292,8 +426,6 @@ it('finds the TV again after the router gave it a new address', async () => {
   await t.press('mute');
   await wait(50);
   tv.ip = '192.168.1.41';
-  await expect(t.press('mute')).rejects.toThrow("Check that it's on");
-  for (let i = 0; i < 100 && !file!.includes(tv.ip); i++) await wait(10);
   await t.press('mute');
   expect(JSON.parse(file!).ip).toBe('192.168.1.41');
 });
@@ -305,8 +437,9 @@ it('never follows a TV with a token to another address, where anyone could claim
   await t.press('mute');
   await wait(50);
   tv.ip = '192.168.1.41';
+  await expect(t.press('mute')).rejects.toThrow('Still connecting');
+  await wait(500);
   await expect(t.press('mute')).rejects.toThrow('set it up again');
-  await wait(200);
   expect(JSON.parse(file!).ip).toBe(IP);
 });
 

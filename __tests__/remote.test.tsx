@@ -49,6 +49,7 @@ jest.mock('@/store/phone', () => {
           others: [],
           network: '192.168.1',
         }),
+        warm() {},
         link: async (_ip: string, otherWay: boolean) => {
           mockSamsung.ways.push(otherWay);
           return (mockSamsung.name = 'Samsung 8 Series');

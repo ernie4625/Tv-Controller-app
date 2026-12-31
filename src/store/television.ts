@@ -45,5 +45,7 @@ export type Television = {
    */
   link(ip: string, otherWay: boolean): Promise<string>;
   unlink(): void;
+  /** Someone is about to use it: connect now, so the first press doesn't have to wait. */
+  warm(): void;
   press(key: TelevisionKey): Promise<void>;
 };

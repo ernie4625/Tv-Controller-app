@@ -308,6 +308,7 @@ export function createTvStore(
      * so long that it may have died unnoticed. Keeping one that still works keeps the buttons fast.
      */
     async resume(unsure = false) {
+      television?.warm();
       if (!state.ready) {
         const [tv, remote] = await Promise.all([phone.load(), phone.loadRemote()]);
         set({ ready: true, tv: state.tv ?? tv, remote: remote ?? state.remote });

@@ -118,6 +118,7 @@ it('passes Samsung buttons on, and refuses made-up ones', async () => {
           others: [],
           network: '192.168.1',
         }),
+        warm() {},
         link: async () => (linked = 'Samsung'),
         unlink: () => (linked = null),
         press: async (key) => void pressed.push(key),
